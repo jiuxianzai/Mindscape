@@ -520,4 +520,51 @@ final class ContentCardLayoutTests: XCTestCase {
         XCTAssertLessThan(growth, 30, "300 次开关笔记卡片，常驻内存不应明显增长")
     }
 
+
+    /// 卡片排布必须始终是整图布局的零头。这个比例跟机器无关，
+    /// 能挡住「卡片又变成瓶颈」的回归（曾经是 56ms 的 O(n²)）。
+    func testCardLayoutStaysCheapRelativeToMapLayout() {
+        for branches in [10, 20, 40] {
+            var nodes: [MindNode] = []
+            let root = MindNode(text: "根", order: 0)
+            nodes.append(root)
+            for i in 0..<branches {
+                var branch = MindNode(parentID: root.id, text: "分支 \(i)", order: i)
+                branch.note = "分支 \(i) 的总结"
+                branch.showsContent = i % 3 == 0
+                nodes.append(branch)
+                for j in 0..<20 {
+                    var leaf = MindNode(parentID: branch.id, text: "叶 \(i)-\(j)", order: j)
+                    if j % 9 == 0 {
+                        leaf.note = "叶子备注"
+                        leaf.showsContent = true
+                    }
+                    nodes.append(leaf)
+                }
+            }
+            let map = MindMap(nodes: nodes)
+            let layout = LayoutEngine.layout(map)
+
+            var layoutTotal: Double = 0
+            var cardTotal: Double = 0
+            let rounds = 5
+            for _ in 0..<rounds {
+                let t0 = CFAbsoluteTimeGetCurrent()
+                _ = LayoutEngine.layout(map)
+                layoutTotal += CFAbsoluteTimeGetCurrent() - t0
+                let l = LayoutEngine.layout(map)
+                let t1 = CFAbsoluteTimeGetCurrent()
+                _ = ContentCardLayout.cards(for: map, layout: l)
+                cardTotal += CFAbsoluteTimeGetCurrent() - t1
+            }
+            let layoutAverage = layoutTotal / Double(rounds)
+            let cardAverage = cardTotal / Double(rounds)
+            print("nodes \(nodes.count): layout \(layoutAverage * 1000)ms, cards \(cardAverage * 1000)ms")
+            XCTAssertLessThanOrEqual(
+                cardAverage, layoutAverage * 0.6,
+                "\(nodes.count) 个节点时卡片排布不该超过整图布局的 60%"
+            )
+        }
+    }
+
 }
