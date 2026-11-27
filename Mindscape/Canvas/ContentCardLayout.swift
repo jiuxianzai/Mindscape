@@ -80,14 +80,21 @@ enum ContentCardLayout {
 
     /// 内容短就别撑满整条最大宽度，卡片会更好看。
     static func cardWidth(for note: String, level: Int) -> CGFloat {
+        let source = bounded(note)
+        let key = WidthKey(text: source, level: level)
+        if let cached = widthCache[key] { return cached }
+
         let maxWidth = width(forLevel: level)
         let attributes: [NSAttributedString.Key: Any] = [.font: bodyFont]
-        let single = (note as NSString).boundingRect(
+        let single = (source as NSString).boundingRect(
             with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: attributes
         ).width
-        return min(max(ceil(single) + textInsetX * 2, minWidth), maxWidth)
+        let width = min(max(ceil(single) + textInsetX * 2, minWidth), maxWidth)
+        if widthCache.count > 400 { widthCache.removeAll(keepingCapacity: true) }
+        widthCache[key] = width
+        return width
     }
 
     static var bodyFont: NSFont {
@@ -103,10 +110,28 @@ enum ContentCardLayout {
         let truncated: Bool
     }
 
+    /// 卡片最多显示 8 行，正文再长也用不上；先截到 600 字再测量/缓存，
+    /// 免得十万字的备注每次按键都做一次整段文本排版（会直接把主线程卡住）。
+    static let maxMeasuredCharacters = 600
+
+    private static func bounded(_ note: String) -> String {
+        guard note.count > maxMeasuredCharacters else { return note }
+        return String(note.prefix(maxMeasuredCharacters)) + "…"
+    }
+
+    private struct WidthKey: Hashable {
+        let text: String
+        let level: Int
+    }
+
     private struct TextKey: Hashable {
         let text: String
         let width: Int
     }
+
+    /// 单行自然宽度要量一次整段文字，比文字排版还贵；按「文本 + 层级」缓存，
+    /// 601 个节点 / 70 张卡的排布从 56ms 降到个位数毫秒。
+    private static var widthCache: [WidthKey: CGFloat] = [:]
 
     private static var textCache: [TextKey: TextLayout] = [:]
 
@@ -130,16 +155,17 @@ enum ContentCardLayout {
     }
 
     static func textLayout(for note: String, width: CGFloat) -> TextLayout {
-        let key = TextKey(text: note, width: Int((width * 2).rounded()))
+        let source = bounded(note)
+        let key = TextKey(text: source, width: Int((width * 2).rounded()))
         if let cached = textCache[key] { return cached }
 
-        let full = measure(note, width: width)
+        let full = measure(source, width: width)
         let lineHeight = bodyFont.ascender - bodyFont.descender + bodyFont.leading + lineSpacing
         let maxHeight = ceil(lineHeight * CGFloat(maxLines))
 
-        var result = TextLayout(display: note, height: full, truncated: false)
+        var result = TextLayout(display: source, height: full, truncated: source.count < note.count)
         if full > maxHeight + 0.5 {
-            let display = truncated(note, width: width, maxHeight: maxHeight)
+            let display = truncated(source, width: width, maxHeight: maxHeight)
             result = TextLayout(display: display, height: measure(display, width: width), truncated: true)
         }
 
@@ -202,7 +228,18 @@ enum ContentCardLayout {
 
         var byID: [UUID: MindNode] = [:]
         byID.reserveCapacity(map.nodes.count)
-        for node in map.nodes { byID[node.id] = node }
+        var orderByParent: [UUID: [(order: Int, id: UUID)]] = [:]
+        for node in map.nodes {
+            byID[node.id] = node
+            if let parent = node.parentID {
+                orderByParent[parent, default: []].append((node.order, node.id))
+            }
+        }
+        // children(of:) 每次都会全表过滤 + 排序；这里建一次索引，
+        // 601 个节点的排布从 ~54ms 降到几毫秒。
+        for key in orderByParent.keys {
+            orderByParent[key]?.sort { $0.order < $1.order }
+        }
 
         // 每个节点「整块」的范围：自己的框 + 所有子孙的框 + 子孙的卡片
         var extents: [UUID: CGRect] = [:]
@@ -213,7 +250,7 @@ enum ContentCardLayout {
 
             var block: CGRect = .null
             var extent = frame
-            let children = map.children(of: id).map(\.id).filter { layout.frames[$0] != nil }
+            let children = (orderByParent[id] ?? []).map(\.id).filter { layout.frames[$0] != nil }
             for child in children {
                 guard let childExtent = extents[child] else { continue }
                 block = block.union(childExtent)

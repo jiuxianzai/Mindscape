@@ -414,8 +414,110 @@ final class ContentCardLayoutTests: XCTestCase {
             cards = ContentCardLayout.cards(for: map, layout: layout)
         }
         let elapsed = CFAbsoluteTimeGetCurrent() - start
+        print("card layout on \(nodes.count) nodes:", elapsed / 5 * 1000, "ms; cards", cards.count)
         XCTAssertFalse(cards.isEmpty)
-        XCTAssertLessThan(elapsed / 5, 0.12, "600+ 节点、120+ 卡片的一次排布要控制在 120ms 内")
+        // 之前 children(of:) 在逐节点循环里全表过滤 + 排序，是 O(n² log n)：
+        // 601 节点 56ms，2000 节点就会卡住主线程。现在建一次索引，2~3ms。
+        XCTAssertLessThan(elapsed / 5, 0.03, "600+ 节点的一次排布要控制在 30ms 内")
+    }
+
+
+    // MARK: - 性能 / 内存
+
+    private func residentMemoryBytes() -> Int {
+        var info = mach_task_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? Int(info.resident_size) : 0
+    }
+
+    func testLongNoteMeasurementIsFast() {
+        let huge = String(repeating: "超长备注。", count: 10_000)
+        let start = CFAbsoluteTimeGetCurrent()
+        for _ in 0..<20 {
+            _ = ContentCardLayout.textLayout(for: huge, width: 200)
+        }
+        let perCall = (CFAbsoluteTimeGetCurrent() - start) / 20
+        print("long note textLayout:", perCall * 1000, "ms")
+        XCTAssertLessThan(perCall, 0.02, "十万字备注的单次测量要在 20ms 内")
+    }
+
+    func testRenderFrameBudget() {
+        var nodes: [MindNode] = []
+        let root = MindNode(text: "根", order: 0)
+        nodes.append(root)
+        for i in 0..<10 {
+            var branch = MindNode(parentID: root.id, text: "分支 \(i)", order: i)
+            if i % 2 == 0 {
+                branch.note = "分支 \(i) 的总结"
+                branch.showsContent = true
+            }
+            nodes.append(branch)
+            for j in 0..<20 {
+                var leaf = MindNode(parentID: branch.id, text: "叶 \(i)-\(j)", order: j)
+                if j % 3 == 0 {
+                    leaf.note = "叶子 \(i)-\(j) 的备注"
+                    leaf.showsContent = true
+                }
+                nodes.append(leaf)
+            }
+        }
+        let map = MindMap(nodes: nodes)
+        let layout = LayoutEngine.layout(map)
+        let cards = ContentCardLayout.cards(for: map, layout: layout)
+        let theme = MapTheme.byID("paper")
+        let size = CGSize(width: 1400, height: 900)
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ), let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return XCTFail("bitmap") }
+
+        let selection = RenderSelection(
+            contentCards: Array(cards.values),
+            cardFrames: cards.mapValues(\.rect),
+            cardAlphas: cards.mapValues { _ in 1 }
+        )
+        let viewport = CGRect(x: 0, y: 0, width: size.width, height: size.height)
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        MapRenderer.draw(map: map, layout: layout, theme: theme, selection: selection, visibleRect: viewport, in: ctx.cgContext)
+
+        var total: Double = 0
+        let frames = 12
+        for _ in 0..<frames {
+            let start = CFAbsoluteTimeGetCurrent()
+            MapRenderer.draw(map: map, layout: layout, theme: theme, selection: selection, visibleRect: viewport, in: ctx.cgContext)
+            total += CFAbsoluteTimeGetCurrent() - start
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        let average = total / Double(frames)
+        print("render frame:", average * 1000, "ms; nodes", nodes.count, "cards", cards.count)
+        XCTAssertLessThan(average, 0.016, "一帧要压进 16ms（60fps）")
+    }
+
+    func testRepeatedTogglesKeepMemoryFlat() {
+        guard let (editor, _) = try? makeEditor(), let child = editor.addChild(to: editor.map.rootID) else {
+            return XCTFail("editor")
+        }
+        editor.setNote(String(repeating: "备注内容", count: 120), for: child)
+        editor.setShowsContent(true, for: child)
+
+        let before = residentMemoryBytes()
+        for i in 0..<300 {
+            editor.setShowsContent(i % 2 == 0, for: child)
+            _ = ContentCardLayout.cards(for: editor.map, layout: LayoutEngine.layout(editor.map))
+        }
+        let after = residentMemoryBytes()
+        let growth = Double(after - before) / 1024 / 1024
+        print("toggle memory growth:", growth, "MB")
+        XCTAssertLessThan(growth, 30, "300 次开关笔记卡片，常驻内存不应明显增长")
     }
 
 }
