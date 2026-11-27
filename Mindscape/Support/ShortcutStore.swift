@@ -437,6 +437,8 @@ extension View {
 extension Notification.Name {
     static let mindscapeShowHistory = Notification.Name("mindscape.showHistory")
     static let mindscapeToggleInspector = Notification.Name("mindscape.toggleInspector")
+    /// 双击画布上的内容卡片：打开属性面板并聚焦备注
+    static let mindscapeEditNote = Notification.Name("mindscape.editNote")
     static let mindscapeShowExport = Notification.Name("mindscape.showExport")
     static let mindscapeFind = Notification.Name("mindscape.find")
     static let mindscapeToggleOutline = Notification.Name("mindscape.toggleOutline")

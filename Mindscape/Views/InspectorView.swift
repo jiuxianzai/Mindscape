@@ -5,6 +5,7 @@ struct InspectorView: View {
     var onShowHistory: () -> Void = {}
 
     @State private var showLayoutPicker = false
+    @FocusState private var noteFieldFocused: Bool
     @State private var snapshotFeedback: String?
     @State private var snapshotFeedbackIcon = "checkmark.circle.fill"
     @State private var snapshotFeedbackTask: Task<Void, Never>?
@@ -54,6 +55,14 @@ struct InspectorView: View {
             }
         }
         .animation(.easeOut(duration: 0.18), value: snapshotFeedback)
+        .onReceive(NotificationCenter.default.publisher(for: .mindscapeEditNote)) { note in
+            guard let id = note.userInfo?["nodeID"] as? UUID,
+                  editor.selection == [id] else { return }
+            // 等属性面板切换到该节点后再聚焦，否则焦点会落在旧视图上
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                noteFieldFocused = true
+            }
+        }
         .onDisappear {
             snapshotFeedbackTask?.cancel()
         }
@@ -99,6 +108,7 @@ struct InspectorView: View {
                 .scrollContentBackground(.hidden)
                 .frame(height: 82)
                 .padding(6)
+                .focused($noteFieldFocused)
                 .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                 HStack(spacing: 8) {

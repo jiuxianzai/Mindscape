@@ -115,7 +115,7 @@ enum MapRenderer {
                     theme: theme
                 )
             }
-            drawCardBody(map: map, card: card, rect: rect, theme: theme)
+            drawCardBody(map: map, card: card, rect: rect, theme: theme, selection: selection)
 
             context.restoreGState()
         }
@@ -242,7 +242,7 @@ enum MapRenderer {
         NSBezierPath(ovalIn: dotRect).fill()
     }
 
-    private static func drawCardBody(map: MindMap, card: ContentCard, rect: CGRect, theme: MapTheme) {
+    private static func drawCardBody(map: MindMap, card: ContentCard, rect: CGRect, theme: MapTheme, selection: RenderSelection) {
         let radius = ContentCardLayout.cornerRadius
         let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
         let fill = card.isSummary ? theme.contentSummaryFill : theme.contentCardFill
@@ -260,6 +260,13 @@ enum MapRenderer {
         theme.contentCardBorder.setStroke()
         path.lineWidth = 1
         path.stroke()
+
+        if selection.searchMatches.contains(card.nodeID) {
+            let active = selection.activeSearchID == card.nodeID
+            theme.accent.withAlphaComponent(active ? 0.9 : 0.45).setStroke()
+            path.lineWidth = active ? 2 : 1.4
+            path.stroke()
+        }
 
         // 标签：一个小圆点 + 备注 / 总结
         let tag = card.isSummary ? String(localized: "总结") : String(localized: "备注")
@@ -954,8 +961,9 @@ enum MapRenderer {
         }
         string.draw(with: textLayout.textRect, options: [.usesLineFragmentOrigin, .usesFontLeading])
 
-        // 笔记标记：贴在文字后面、与文字垂直居中，比角落里的点更容易被看到
-        if NodeMeasurer.hasNote(node) {
+        // 笔记标记：贴在文字后面、与文字垂直居中，比角落里的点更容易被看到。
+        // 内容卡片已经摊开时就不再点这个点，免得一个孤零零的小圆点留在文字旁边。
+        if NodeMeasurer.hasNote(node), !node.showsContent {
             let diameter = NodeMeasurer.noteDotDiameter
             let gap = NodeMeasurer.noteDotGap
             let dotRect = CGRect(

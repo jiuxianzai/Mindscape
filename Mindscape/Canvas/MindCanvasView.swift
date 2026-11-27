@@ -1193,6 +1193,17 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
             return
         }
 
+        // 卡片也是可点的（单击选中、双击编辑备注），给个手型
+        if hitTest(worldPoint: worldPoint) == nil, contentCardNode(at: worldPoint) != nil {
+            setPointingCursor(true)
+            if hoveredControlID != nil || hoveredConnectorParentID != nil {
+                hoveredControlID = nil
+                hoveredConnectorParentID = nil
+                needsDisplay = true
+            }
+            return
+        }
+
         setPointingCursor(false)
         let tolerance = 10 / max(camera.zoom, 0.2)
         let parent = MapRenderer.connectorParent(
@@ -1284,9 +1295,14 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
             if let id = hitTest(worldPoint: worldPoint) {
                 beginEditing(id)
             } else if let cardID = contentCardNode(at: worldPoint) {
-                // 双击卡片只选中节点，不能在卡片上新建头部节点
+                // 双击卡片：选中节点，并打开属性面板聚焦备注（不能在卡片上新建头部节点）
                 editor?.select(cardID)
                 needsDisplay = true
+                NotificationCenter.default.post(
+                    name: .mindscapeEditNote,
+                    object: nil,
+                    userInfo: ["nodeID": cardID]
+                )
             } else {
                 addHeadAtEmptySpace(at: worldPoint)
             }

@@ -106,6 +106,9 @@ struct WorkspaceView: View {
         .onReceive(NotificationCenter.default.publisher(for: .mindscapeShowExport)) { _ in
             showExport = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .mindscapeEditNote)) { _ in
+            showInspector = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: .mindscapeToggleInspector)) { _ in
             withAnimation(.easeOut(duration: 0.16)) {
                 showInspector.toggle()
