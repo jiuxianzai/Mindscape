@@ -133,7 +133,7 @@ final class ContentCardLayoutTests: XCTestCase {
         XCTAssertLessThan(card.rect.maxY, frame.minY)
     }
 
-    func testOrgChartSummaryCardSitsRightOfChildrenBlock() {
+    func testOrgChartSummaryCardSitsBelowChildrenBlock() {
         var (map, _, branch, kids) = makeBranchMap(layout: .orgChart)
         let index = nodeIndex(of: branch, in: map)
         map.nodes[index].note = "组织架构里的总结"
@@ -143,12 +143,28 @@ final class ContentCardLayoutTests: XCTestCase {
         let cards = ContentCardLayout.cards(for: map, layout: layout)
         guard let card = cards[branch], let block = card.block else { return XCTFail("missing summary") }
 
-        XCTAssertGreaterThan(card.rect.minX, block.maxX)
-        XCTAssertEqual(card.rect.midY, block.midY, accuracy: 1)
+        XCTAssertEqual(card.side, .below)
+        XCTAssertGreaterThan(card.rect.minY, block.maxY)
+        XCTAssertEqual(card.rect.midX, block.midX, accuracy: 1)
         for kid in kids {
             guard let frame = layout.frames[kid] else { return XCTFail("kid not laid out") }
             XCTAssertTrue(block.contains(frame))
         }
+    }
+
+    func testOrgChartLeafCardSitsBelowNode() {
+        var (map, _, _, kids) = makeBranchMap(layout: .orgChart)
+        let index = nodeIndex(of: kids[0], in: map)
+        map.nodes[index].note = "叶子节点的备注"
+        map.nodes[index].showsContent = true
+
+        let layout = LayoutEngine.layout(map)
+        let cards = ContentCardLayout.cards(for: map, layout: layout)
+        guard let card = cards[kids[0]], let frame = layout.frames[kids[0]] else { return XCTFail("missing card") }
+
+        XCTAssertEqual(card.side, .below)
+        XCTAssertGreaterThan(card.rect.minY, frame.maxY)
+        XCTAssertEqual(card.rect.midX, frame.midX, accuracy: 1)
     }
 
     func testBraceMapDoesNotStackSecondBrace() {

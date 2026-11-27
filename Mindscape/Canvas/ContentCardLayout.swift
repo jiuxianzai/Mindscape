@@ -252,6 +252,15 @@ enum ContentCardLayout {
         if node.parentID == nil {
             return rootCard(node: node, frame: frame, width: width, height: height, map: map)
         }
+        // 组织架构 / 树形是上下排的：卡片放右侧会压到隔壁分支，
+        // 统一改成「整块下方居中」，括号也跟着转成横向。
+        let vertical = map.layout == .orgChart || map.layout == .tree
+        if vertical {
+            if children.isEmpty || node.collapsed {
+                return verticalNoteCard(node: node, frame: frame, width: width, height: height, map: map)
+            }
+            return verticalSummaryCard(node: node, frame: frame, block: block, width: width, height: height)
+        }
         if children.isEmpty || node.collapsed {
             return noteCard(node: node, frame: frame, width: width, height: height, layout: layout, map: map)
         }
@@ -289,6 +298,51 @@ enum ContentCardLayout {
         return ContentCard(
             nodeID: node.id, kind: .note, side: .below, rect: rect, block: nil,
             anchor: CGPoint(x: frame.midX, y: frame.maxY),
+            attach: CGPoint(x: rect.midX, y: rect.minY)
+        )
+    }
+
+    /// 竖排布局：叶子 / 折叠节点的卡片放在节点正下方。
+    private static func verticalNoteCard(
+        node: MindNode,
+        frame: CGRect,
+        width: CGFloat,
+        height: CGFloat,
+        map: MindMap
+    ) -> ContentCard {
+        let gap = node.collapsed && !map.children(of: node.id).isEmpty ? collapsedGap : sideGap
+        let rect = CGRect(
+            x: frame.midX - width / 2,
+            y: frame.maxY + gap,
+            width: width,
+            height: height
+        )
+        return ContentCard(
+            nodeID: node.id, kind: .note, side: .below, rect: rect, block: nil,
+            anchor: CGPoint(x: frame.midX, y: frame.maxY),
+            attach: CGPoint(x: rect.midX, y: rect.minY)
+        )
+    }
+
+    /// 竖排布局：总结卡放在整块子树下方，横向大括号罩住这一整行。
+    private static func verticalSummaryCard(
+        node: MindNode,
+        frame: CGRect,
+        block: CGRect,
+        width: CGFloat,
+        height: CGFloat
+    ) -> ContentCard {
+        let span = max(block.width, 1)
+        let offset = braceGap + braceWidth(span: span) + 2
+        let rect = CGRect(
+            x: block.midX - width / 2,
+            y: block.maxY + offset,
+            width: width,
+            height: height
+        )
+        return ContentCard(
+            nodeID: node.id, kind: .summary, side: .below, rect: rect, block: block,
+            anchor: CGPoint(x: block.midX, y: block.maxY),
             attach: CGPoint(x: rect.midX, y: rect.minY)
         )
     }

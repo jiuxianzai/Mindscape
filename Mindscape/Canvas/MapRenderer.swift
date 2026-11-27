@@ -123,6 +123,10 @@ enum MapRenderer {
 
     /// 大括号：尖端指向卡片，弯钩朝子节点块。
     private static func drawCardBrace(block: CGRect, card: CGRect, side: ContentCard.Side, theme: MapTheme) {
+        if side == .below {
+            drawCardBraceBelow(block: block, card: card, theme: theme)
+            return
+        }
         let top = block.minY
         let bottom = block.maxY
         guard bottom > top else { return }
@@ -159,6 +163,50 @@ enum MapRenderer {
             to: CGPoint(x: endX, y: bottom),
             controlPoint1: CGPoint(x: stemX, y: bottom - r + r * k),
             controlPoint2: CGPoint(x: endX + (stemX - endX) * k, y: bottom)
+        )
+        path.lineWidth = 2
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        theme.connector.setStroke()
+        path.stroke()
+    }
+
+    /// 竖排布局：横向大括号罩住一整行，尖端朝下指着总结卡。
+    private static func drawCardBraceBelow(block: CGRect, card: CGRect, theme: MapTheme) {
+        let left = block.minX
+        let right = block.maxX
+        guard right - left > 1 else { return }
+        let width = ContentCardLayout.braceWidth(span: block.width)
+        let tipY = card.minY - 2
+        let endY = tipY - width
+        let stemY = tipY - width * 0.5
+        let tipX = min(max(card.midX, left + width), right - width)
+        let r = max(min(width, (tipX - left) / 2, (right - tipX) / 2), 1)
+        let k: CGFloat = 0.5523
+
+        let path = NSBezierPath()
+        path.move(to: CGPoint(x: left, y: endY))
+        path.curve(
+            to: CGPoint(x: left + r, y: stemY),
+            controlPoint1: CGPoint(x: left, y: endY + (stemY - endY) * k),
+            controlPoint2: CGPoint(x: left + r - r * k, y: stemY)
+        )
+        path.line(to: CGPoint(x: tipX - r, y: stemY))
+        path.curve(
+            to: CGPoint(x: tipX, y: tipY),
+            controlPoint1: CGPoint(x: tipX - r + r * k, y: stemY),
+            controlPoint2: CGPoint(x: tipX, y: tipY - (tipY - stemY) * k)
+        )
+        path.curve(
+            to: CGPoint(x: tipX + r, y: stemY),
+            controlPoint1: CGPoint(x: tipX, y: tipY - (tipY - stemY) * k),
+            controlPoint2: CGPoint(x: tipX + r - r * k, y: stemY)
+        )
+        path.line(to: CGPoint(x: right - r, y: stemY))
+        path.curve(
+            to: CGPoint(x: right, y: endY),
+            controlPoint1: CGPoint(x: right - r + r * k, y: stemY),
+            controlPoint2: CGPoint(x: right, y: endY + (stemY - endY) * k)
         )
         path.lineWidth = 2
         path.lineCapStyle = .round
