@@ -20,6 +20,12 @@ final class ContentCardLayoutTests: XCTestCase {
         map.nodes.firstIndex(where: { $0.id == id }) ?? 0
     }
 
+    private func makeEditor() throws -> (MapEditor, DocumentStore) {
+        let store = try DocumentStore(inMemory: true)
+        let map = MapTemplate.project.makeMap(themeID: "paper", layout: .mindMap)
+        return (MapEditor(map: map, store: store), store)
+    }
+
     func testLeafCardSitsRightWithShortLeader() {
         var (map, root, _, _) = makeBranchMap()
         let index = nodeIndex(of: root, in: map)
@@ -56,6 +62,7 @@ final class ContentCardLayoutTests: XCTestCase {
         for kid in kids {
             guard let frame = layout.frames[kid] else { return XCTFail("kid not laid out") }
             XCTAssertTrue(block.contains(frame), "block \(block) should contain \(frame)")
+            XCTAssertFalse(card.rect.intersects(frame))
         }
     }
 
@@ -223,4 +230,192 @@ final class ContentCardLayoutTests: XCTestCase {
         guard let card = cards[branch] else { return XCTFail("missing card") }
         XCTAssertTrue(bounds.contains(card.rect))
     }
+
+    // MARK: - 边界与回归
+
+    func testNoCardsLeavesLayoutBoundsUntouched() {
+        let (map, _, _, _) = makeBranchMap()
+        let layout = LayoutEngine.layout(map)
+        let cards = ContentCardLayout.cards(for: map, layout: layout)
+        XCTAssertTrue(cards.isEmpty)
+        XCTAssertEqual(ContentCardLayout.contentBounds(layout: layout, cards: cards), layout.bounds)
+    }
+
+    func testMultipleHeadsEachGetACard() {
+        let first = MindNode(text: "第一个头部", order: 0)
+        let second = MindNode(text: "第二个头部", order: 1)
+        var left = MindNode(parentID: first.id, text: "A", order: 0)
+        left.note = "第一棵树的备注"
+        left.showsContent = true
+        var right = MindNode(parentID: second.id, text: "B", order: 0)
+        right.note = "第二棵树的备注"
+        right.showsContent = true
+        let map = MindMap(nodes: [first, second, left, right])
+
+        let layout = LayoutEngine.layout(map)
+        let cards = ContentCardLayout.cards(for: map, layout: layout)
+        XCTAssertNotNil(cards[left.id])
+        XCTAssertNotNil(cards[right.id])
+        if let card = cards[left.id], let other = layout.frames[right.id] {
+            XCTAssertFalse(card.rect.intersects(other))
+        }
+    }
+
+    func testDeepSubtreeSummarySitsBelowDeepestNode() {
+        let root = MindNode(text: "根", order: 0)
+        var a = MindNode(parentID: root.id, text: "一级", order: 0)
+        let b = MindNode(parentID: a.id, text: "二级", order: 0)
+        let c = MindNode(parentID: b.id, text: "三级", order: 0)
+        a.note = "整棵子树的总结"
+        a.showsContent = true
+        var map = MindMap(nodes: [root, a, b, c])
+        map.layout = .orgChart
+
+        let layout = LayoutEngine.layout(map)
+        let cards = ContentCardLayout.cards(for: map, layout: layout)
+        guard let card = cards[a.id], let deepest = layout.frames[c.id] else { return XCTFail("missing") }
+
+        XCTAssertGreaterThan(card.rect.minY, deepest.maxY)
+        XCTAssertEqual(card.rect.midX, card.block?.midX ?? -1, accuracy: 1)
+        for (id, frame) in layout.frames {
+            XCTAssertFalse(card.rect.intersects(frame), "总结卡不能压到节点 \(id)")
+        }
+    }
+
+    func testFreeLayoutStillPlacesCard() {
+        var root = MindNode(text: "根", order: 0)
+        root.position = CGPoint(x: 0, y: 0)
+        var child = MindNode(parentID: root.id, text: "子", order: 0)
+        child.position = CGPoint(x: 300, y: 80)
+        child.note = "自由布局的备注"
+        child.showsContent = true
+        var map = MindMap(nodes: [root, child])
+        map.layout = .free
+
+        let layout = LayoutEngine.layout(map)
+        let cards = ContentCardLayout.cards(for: map, layout: layout)
+        guard let card = cards[child.id], let frame = layout.frames[child.id] else { return XCTFail("missing card") }
+        XCTAssertGreaterThan(card.rect.minX, frame.maxX)
+    }
+
+    func testLongNoteIsTruncatedToMaxLines() {
+        let long = String(repeating: "这是一段很长的备注，用来验证卡片最多八行。", count: 40)
+        let layout = ContentCardLayout.textLayout(for: long, width: 200)
+        XCTAssertTrue(layout.truncated)
+        XCTAssertTrue(layout.display.hasSuffix("…"))
+        XCTAssertLessThan(layout.display.count, long.count)
+    }
+
+    func testToggleIsUndoable() throws {
+        let (editor, _) = try makeEditor()
+        let root = editor.map.rootID
+        guard let child = editor.addChild(to: root) else { return XCTFail("no child") }
+        editor.setNote("备注", for: child)
+        editor.setShowsContent(true, for: child)
+        XCTAssertEqual(editor.map.node(child)?.showsContent, true)
+
+        editor.undo()
+        XCTAssertEqual(editor.map.node(child)?.showsContent, false)
+        editor.redo()
+        XCTAssertEqual(editor.map.node(child)?.showsContent, true)
+    }
+
+    func testDuplicateKeepsContentCardFlag() throws {
+        let (editor, _) = try makeEditor()
+        let root = editor.map.rootID
+        guard let child = editor.addChild(to: root) else { return XCTFail("no child") }
+        editor.setNote("备注", for: child)
+        editor.setShowsContent(true, for: child)
+        editor.select(child)
+        editor.duplicateSelection()
+
+        let copies = editor.map.nodes.filter { $0.id != child && $0.note == "备注" }
+        XCTAssertEqual(copies.count, 1)
+        XCTAssertEqual(copies.first?.showsContent, true)
+    }
+
+    func testClearingNoteHidesCardButKeepsFlag() throws {
+        let (editor, _) = try makeEditor()
+        let root = editor.map.rootID
+        guard let child = editor.addChild(to: root) else { return XCTFail("no child") }
+        editor.setNote("备注", for: child)
+        editor.setShowsContent(true, for: child)
+
+        editor.setNote("", for: child)
+        let layout = LayoutEngine.layout(editor.map)
+        let cards = ContentCardLayout.cards(for: editor.map, layout: layout)
+        XCTAssertNil(cards[child])
+        XCTAssertEqual(editor.map.node(child)?.showsContent, true, "清空备注不偷偷改开关状态")
+    }
+
+    func testEncodingSkipsFalseFlag() throws {
+        let node = MindNode(text: "节点", note: "备注")
+        let json = String(data: try JSONEncoder().encode(node), encoding: .utf8) ?? ""
+        XCTAssertFalse(json.contains("showsContent"), "没用卡片的导图 JSON 不应该变大")
+
+        var shown = node
+        shown.showsContent = true
+        let shownJSON = String(data: try JSONEncoder().encode(shown), encoding: .utf8) ?? ""
+        XCTAssertTrue(shownJSON.contains("showsContent"))
+    }
+
+    func testLogicLeftMirrorsCardToLeft() {
+        var (map, _, branch, _) = makeBranchMap(layout: .logicLeft)
+        let index = nodeIndex(of: branch, in: map)
+        map.nodes[index].note = "逻辑图左的总结"
+        map.nodes[index].showsContent = true
+
+        let layout = LayoutEngine.layout(map)
+        let cards = ContentCardLayout.cards(for: map, layout: layout)
+        guard let card = cards[branch], let block = card.block else { return XCTFail("missing summary") }
+
+        XCTAssertEqual(card.side, .left)
+        XCTAssertLessThan(card.rect.maxX, block.minX)
+    }
+
+    func testTimelineSummarySitsBelowBlock() {
+        var (map, _, branch, _) = makeBranchMap(layout: .timeline)
+        let index = nodeIndex(of: branch, in: map)
+        map.nodes[index].note = "时间轴的总结"
+        map.nodes[index].showsContent = true
+
+        let layout = LayoutEngine.layout(map)
+        let cards = ContentCardLayout.cards(for: map, layout: layout)
+        guard let card = cards[branch], let block = card.block else { return XCTFail("missing summary") }
+
+        XCTAssertEqual(card.side, .below)
+        XCTAssertGreaterThan(card.rect.minY, block.maxY)
+    }
+
+    func testCardLayoutScalesToLargeMap() {
+        var nodes: [MindNode] = []
+        let root = MindNode(text: "根", order: 0)
+        nodes.append(root)
+        for index in 0..<120 {
+            var branch = MindNode(parentID: root.id, text: "分支 \(index)", order: index)
+            branch.note = "分支 \(index) 的总结"
+            branch.showsContent = index % 3 == 0
+            nodes.append(branch)
+            for childIndex in 0..<4 {
+                var leaf = MindNode(parentID: branch.id, text: "叶 \(index)-\(childIndex)", order: childIndex)
+                if childIndex == 0 && index % 4 == 0 {
+                    leaf.note = "叶子的备注"
+                    leaf.showsContent = true
+                }
+                nodes.append(leaf)
+            }
+        }
+        let map = MindMap(nodes: nodes)
+        let layout = LayoutEngine.layout(map)
+
+        let start = CFAbsoluteTimeGetCurrent()
+        var cards: [UUID: ContentCard] = [:]
+        for _ in 0..<5 {
+            cards = ContentCardLayout.cards(for: map, layout: layout)
+        }
+        let elapsed = CFAbsoluteTimeGetCurrent() - start
+        XCTAssertFalse(cards.isEmpty)
+        XCTAssertLessThan(elapsed / 5, 0.12, "600+ 节点、120+ 卡片的一次排布要控制在 120ms 内")
+    }
+
 }

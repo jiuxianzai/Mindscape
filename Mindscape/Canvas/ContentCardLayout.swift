@@ -222,7 +222,9 @@ enum ContentCardLayout {
 
             if node.showsContent,
                let card = makeCard(node: node, frame: frame, children: children, block: block, layout: layout, map: map) {
-                let resolved = avoiding(card, occupied: occupied, frames: layout.frames, excluding: map.subtreeIDs(of: id))
+                // 注意：这里不能排除自己的子树。卡片被避让挪动时一旦压到自己的
+                // 子节点（比如深链的总结卡落回第四级身上）就没人拦得住。
+                let resolved = avoiding(card, occupied: occupied, frames: layout.frames)
                 cards[id] = resolved
                 occupied.append(resolved.rect)
                 extent = extent.union(resolved.rect)
@@ -443,28 +445,27 @@ enum ContentCardLayout {
         }
     }
 
-    /// 很密的图里卡片可能压到别的分支：上下各试，取位移最小的空位。
+    /// 很密的图里卡片可能压到别的分支或自己的子孙：先朝「外侧」让
+    /// （下方的卡往下、上方的卡往上），外侧走不通再反向找。
     private static func avoiding(
         _ card: ContentCard,
         occupied: [CGRect],
-        frames: [UUID: CGRect],
-        excluding: Set<UUID>
+        frames: [UUID: CGRect]
     ) -> ContentCard {
         func collides(_ rect: CGRect) -> Bool {
             if occupied.contains(where: { $0.insetBy(dx: -6, dy: -6).intersects(rect) }) { return true }
-            return frames.contains { id, frame in
-                !excluding.contains(id) && frame.insetBy(dx: -6, dy: -6).intersects(rect)
-            }
+            return frames.values.contains { $0.insetBy(dx: -6, dy: -6).intersects(rect) }
         }
         guard collides(card.rect) else { return card }
 
+        let outward: CGFloat = card.side == .above ? -1 : 1
         var resolved = card.rect
-        for step in 1...24 {
+        for step in 1...40 {
             let delta = CGFloat(step) * 12
-            let up = card.rect.offsetBy(dx: 0, dy: -delta)
-            if !collides(up) { resolved = up; break }
-            let down = card.rect.offsetBy(dx: 0, dy: delta)
-            if !collides(down) { resolved = down; break }
+            let first = card.rect.offsetBy(dx: 0, dy: delta * outward)
+            if !collides(first) { resolved = first; break }
+            let second = card.rect.offsetBy(dx: 0, dy: -delta * outward)
+            if !collides(second) { resolved = second; break }
         }
         guard resolved != card.rect else { return card }
 
