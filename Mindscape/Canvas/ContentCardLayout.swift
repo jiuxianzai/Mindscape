@@ -254,7 +254,7 @@ enum ContentCardLayout {
         }
         // 组织架构 / 树形是上下排的：卡片放右侧会压到隔壁分支，
         // 统一改成「整块下方居中」，括号也跟着转成横向。
-        let vertical = map.layout == .orgChart || map.layout == .tree
+        let vertical = map.layout == .orgChart || map.layout == .tree || map.layout == .timeline
         if vertical {
             if children.isEmpty || node.collapsed {
                 return verticalNoteCard(node: node, frame: frame, width: width, height: height, map: map)
