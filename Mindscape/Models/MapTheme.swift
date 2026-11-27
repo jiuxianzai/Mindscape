@@ -126,6 +126,48 @@ struct MapTheme: Identifiable, Hashable {
         )
     ]
 
+    // MARK: - 内容卡片
+
+    /// 内容卡片只在主题内部取色：节点填色和分支填色之间调一个中间调，
+    /// 不引入新色相；换主题时卡片跟着换，不会从画面里跳出来。
+    var contentCardFill: NSColor {
+        // 浅色：一张比画布更白的纸；深色：比画布略亮一档
+        Self.mix(isDark ? nodeFill : .white, isDark ? branchFill : background, fraction: isDark ? 0.55 : 0.10, lift: isDark ? 0.03 : 0)
+    }
+
+    /// 总结卡比备注卡再实一点，用来区分「一组内容的总结」和「单个节点的备注」。
+    var contentSummaryFill: NSColor {
+        // 总结卡再往分支色靠一点，和备注卡区分开
+        Self.mix(isDark ? nodeFill : .white, branchFill, fraction: isDark ? 0.9 : 0.42, lift: isDark ? 0.05 : 0)
+    }
+
+    /// 边框跟着主题走，只朝强调色偏一点点。
+    var contentCardBorder: NSColor {
+        Self.mix(border, accent, fraction: 0.15)
+    }
+
+    var contentCardText: NSColor {
+        nodeText.withAlphaComponent(isDark ? 0.86 : 0.84)
+    }
+
+    var contentCardTagText: NSColor {
+        nodeText.withAlphaComponent(0.42)
+    }
+
+    private static func mix(_ a: NSColor, _ b: NSColor, fraction: CGFloat, lift: CGFloat = 0) -> NSColor {
+        guard let lhs = a.usingColorSpace(.sRGB), let rhs = b.usingColorSpace(.sRGB) else { return a }
+        let t = min(max(fraction, 0), 1)
+        func channel(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+            min(max(x + (y - x) * t + (1 - x) * lift, 0), 1)
+        }
+        return NSColor(
+            srgbRed: channel(lhs.redComponent, rhs.redComponent),
+            green: channel(lhs.greenComponent, rhs.greenComponent),
+            blue: channel(lhs.blueComponent, rhs.blueComponent),
+            alpha: 1
+        )
+    }
+
     static func byID(_ id: String) -> MapTheme {
         all.first(where: { $0.id == id }) ?? all[0]
     }

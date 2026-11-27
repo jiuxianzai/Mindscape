@@ -953,6 +953,21 @@ final class MapEditor {
         lastTextEditAt = now
     }
 
+    /// 打开 / 收起节点右侧的内容卡片。
+    func setShowsContent(_ shows: Bool, for id: UUID) {
+        guard let node = map.node(id), node.showsContent != shows else { return }
+        mutate { map in
+            if let index = map.nodes.firstIndex(where: { $0.id == id }) {
+                map.nodes[index].showsContent = shows
+            }
+        }
+    }
+
+    func toggleShowsContent(for id: UUID) {
+        guard let node = map.node(id) else { return }
+        setShowsContent(!node.showsContent, for: id)
+    }
+
     func setIcon(_ icon: String?, for id: UUID) {
         guard let node = map.node(id), node.icon != icon else { return }
         mutate { map in

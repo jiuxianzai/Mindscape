@@ -148,11 +148,13 @@ enum ExportService {
 
     private static func makeExportView(map: MindMap, layout: LayoutResult) -> ExportCanvasView {
         let theme = MapTheme.byID(map.themeID)
+        let cards = ContentCardLayout.cards(for: map, layout: layout)
+        let contentBounds = ContentCardLayout.contentBounds(layout: layout, cards: cards)
         let size = CGSize(
-            width: max(layout.bounds.width, 420),
-            height: max(layout.bounds.height, 320)
+            width: max(contentBounds.width, 420),
+            height: max(contentBounds.height, 320)
         )
-        let view = ExportCanvasView(map: map, layout: layout, theme: theme)
+        let view = ExportCanvasView(map: map, layout: layout, theme: theme, cards: cards, contentBounds: contentBounds)
         view.frame = CGRect(origin: .zero, size: size)
         return view
     }
@@ -296,11 +298,15 @@ final class ExportCanvasView: NSView {
     private let map: MindMap
     private let layout: LayoutResult
     private let theme: MapTheme
+    private let cards: [UUID: ContentCard]
+    private let contentBounds: CGRect
 
-    init(map: MindMap, layout: LayoutResult, theme: MapTheme) {
+    init(map: MindMap, layout: LayoutResult, theme: MapTheme, cards: [UUID: ContentCard], contentBounds: CGRect) {
         self.map = map
         self.layout = layout
         self.theme = theme
+        self.cards = cards
+        self.contentBounds = contentBounds
         super.init(frame: .zero)
     }
 
@@ -314,15 +320,19 @@ final class ExportCanvasView: NSView {
         MapRenderer.drawBackground(theme: theme, in: bounds)
         guard let context = NSGraphicsContext.current?.cgContext else { return }
 
-        let offsetX = -layout.bounds.minX
-        let offsetY = -layout.bounds.minY
+        let offsetX = -contentBounds.minX
+        let offsetY = -contentBounds.minY
         context.saveGState()
         context.translateBy(x: offsetX, y: offsetY)
         MapRenderer.draw(
             map: map,
             layout: layout,
             theme: theme,
-            selection: RenderSelection(),
+            selection: RenderSelection(
+                contentCards: Array(cards.values),
+                cardFrames: cards.mapValues(\.rect),
+                cardAlphas: cards.mapValues { _ in 1 }
+            ),
             in: context
         )
         context.restoreGState()

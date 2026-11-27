@@ -6,6 +6,8 @@ struct MindNode: Identifiable, Codable, Equatable, Sendable {
     var parentID: UUID?
     var text: String
     var note: String
+    /// 是否在画布上把备注展示成内容卡片。
+    var showsContent: Bool
     /// SF Symbols 名称，例如 "lightbulb"
     var icon: String?
     var collapsed: Bool
@@ -22,6 +24,7 @@ struct MindNode: Identifiable, Codable, Equatable, Sendable {
         parentID: UUID? = nil,
         text: String = "",
         note: String = "",
+        showsContent: Bool = false,
         icon: String? = nil,
         collapsed: Bool = false,
         order: Int = 0,
@@ -33,6 +36,7 @@ struct MindNode: Identifiable, Codable, Equatable, Sendable {
         self.parentID = parentID
         self.text = text
         self.note = note
+        self.showsContent = showsContent
         self.icon = icon
         self.collapsed = collapsed
         self.order = order
@@ -47,7 +51,7 @@ struct MindNode: Identifiable, Codable, Equatable, Sendable {
 
     // 兼容旧版本用 emoji 字段存图标的数据
     enum CodingKeys: String, CodingKey {
-        case id, parentID, text, note, icon, emoji, collapsed, order, branchSide, colorHex, position
+        case id, parentID, text, note, showsContent, icon, emoji, collapsed, order, branchSide, colorHex, position
     }
 
     init(from decoder: Decoder) throws {
@@ -56,6 +60,7 @@ struct MindNode: Identifiable, Codable, Equatable, Sendable {
         parentID = try container.decodeIfPresent(UUID.self, forKey: .parentID)
         text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
         note = try container.decodeIfPresent(String.self, forKey: .note) ?? ""
+        showsContent = try container.decodeIfPresent(Bool.self, forKey: .showsContent) ?? false
         icon = try container.decodeIfPresent(String.self, forKey: .icon)
             ?? container.decodeIfPresent(String.self, forKey: .emoji)
         collapsed = try container.decodeIfPresent(Bool.self, forKey: .collapsed) ?? false
@@ -71,6 +76,7 @@ struct MindNode: Identifiable, Codable, Equatable, Sendable {
         try container.encodeIfPresent(parentID, forKey: .parentID)
         try container.encode(text, forKey: .text)
         try container.encode(note, forKey: .note)
+        if showsContent { try container.encode(true, forKey: .showsContent) }
         try container.encodeIfPresent(icon, forKey: .icon)
         try container.encode(collapsed, forKey: .collapsed)
         try container.encode(order, forKey: .order)

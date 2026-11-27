@@ -58,6 +58,12 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
     private var collapseFade: CollapseFade?
     private var ghostAlpha: CGFloat = 0
     private var alphaOverrides: [UUID: CGFloat] = [:]
+    private var contentCards: [UUID: ContentCard] = [:]
+    private var cardTargets: [UUID: ContentCard] = [:]
+    private var cardDisplayFrames: [UUID: CGRect] = [:]
+    private var cardDisplayAlphas: [UUID: CGFloat] = [:]
+    private var cardAnimation: CardAnimation?
+    private var cardLayoutDocumentID: UUID?
 
     private var drag: DragState?
     private var dragOffset: CGSize = .zero
@@ -115,6 +121,17 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         let startTime: TimeInterval
         let duration: TimeInterval
         /// 每个节点自己的起步延迟（按层级错峰）
+        let delays: [UUID: TimeInterval]
+        let maxDelay: TimeInterval
+    }
+
+    private struct CardAnimation {
+        let from: [UUID: CGRect]
+        let to: [UUID: CGRect]
+        let fromAlpha: [UUID: CGFloat]
+        let toAlpha: [UUID: CGFloat]
+        let startTime: TimeInterval
+        let duration: TimeInterval
         let delays: [UUID: TimeInterval]
         let maxDelay: TimeInterval
     }
@@ -221,6 +238,11 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
             layoutResult = newLayout
             layoutRevision = editor.revision
             layoutDocumentID = editor.map.id
+            if cardLayoutDocumentID != editor.map.id {
+                cardLayoutDocumentID = editor.map.id
+                resetContentCards()
+            }
+            syncContentCards(with: newLayout)
 
             let toggled = previousCollapsed.compactMap { id, old -> UUID? in
                 guard let new = newSnapshot[id], new != old else { return nil }
@@ -253,6 +275,95 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
             pendingBranchZoomID = editor.branchZoomNodeID ?? nil
             applyPendingBranchZoomIfPossible()
         }
+    }
+
+    // MARK: - 内容卡片
+
+    private func resetContentCards() {
+        contentCards = [:]
+        cardTargets = [:]
+        cardDisplayFrames = [:]
+        cardDisplayAlphas = [:]
+        cardAnimation = nil
+    }
+
+    private func syncContentCards(with layout: LayoutResult) {
+        guard let editor else { return }
+        applyContentCards(ContentCardLayout.cards(for: editor.map, layout: layout))
+    }
+
+    /// 卡片集合 / 位置变了：位置做插值，新卡片淡入上浮，收起的卡片淡出。
+    private func applyContentCards(_ targets: [UUID: ContentCard]) {
+        guard targets != cardTargets else { return }
+        cardTargets = targets
+
+        // 已经不在目标里的卡片先留着，等淡出结束再删
+        var drawable = targets
+        for (id, old) in contentCards where targets[id] == nil {
+            drawable[id] = old
+        }
+
+        var from: [UUID: CGRect] = [:]
+        var fromAlpha: [UUID: CGFloat] = [:]
+        var to: [UUID: CGRect] = [:]
+        var toAlpha: [UUID: CGFloat] = [:]
+        var delays: [UUID: TimeInterval] = [:]
+
+        for (id, card) in drawable {
+            to[id] = card.rect
+            if let current = cardDisplayFrames[id] {
+                from[id] = current
+                fromAlpha[id] = cardDisplayAlphas[id] ?? 1
+            } else {
+                from[id] = card.rect.offsetBy(dx: 0, dy: 6)
+                fromAlpha[id] = 0
+            }
+            toAlpha[id] = targets[id] == nil ? 0 : 1
+            delays[id] = CanvasMotion.delay(forDepth: layoutResult?.depths[id] ?? 1)
+        }
+
+        contentCards = drawable
+
+        guard animationsAllowed else {
+            cardDisplayFrames = to
+            cardDisplayAlphas = toAlpha
+            cardAnimation = nil
+            pruneFadedCards()
+            needsDisplay = true
+            return
+        }
+
+        cardDisplayFrames = from
+        cardDisplayAlphas = fromAlpha
+        cardAnimation = CardAnimation(
+            from: from,
+            to: to,
+            fromAlpha: fromAlpha,
+            toAlpha: toAlpha,
+            startTime: ProcessInfo.processInfo.systemUptime,
+            duration: 0.24,
+            delays: delays,
+            maxDelay: delays.values.max() ?? 0
+        )
+        startAnimationTimer()
+        needsDisplay = true
+    }
+
+    private func pruneFadedCards() {
+        let alive = contentCards.filter { element in
+            cardTargets[element.key] != nil || (cardDisplayAlphas[element.key] ?? 0) > 0.01
+        }
+        contentCards = alive
+        cardDisplayFrames = cardDisplayFrames.filter { alive[$0.key] != nil }
+        cardDisplayAlphas = cardDisplayAlphas.filter { alive[$0.key] != nil }
+    }
+
+    /// 卡片命中返回所属节点：点卡片等于点它对应的节点。
+    private func contentCardNode(at worldPoint: CGPoint) -> UUID? {
+        for (id, rect) in cardDisplayFrames where rect.contains(worldPoint) {
+            return id
+        }
+        return nil
     }
 
     private func beginCollapseTransition(
@@ -417,12 +528,13 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
             return
         }
         guard let layout = layoutResult, !layout.bounds.isEmpty else { return }
+        let target = ContentCardLayout.contentBounds(layout: layout, cards: cardTargets)
         let padding: CGFloat = 72
         let availableWidth = max(bounds.width - padding * 2, 100)
         let availableHeight = max(bounds.height - padding * 2, 100)
-        let scale = min(availableWidth / max(layout.bounds.width, 1), availableHeight / max(layout.bounds.height, 1))
+        let scale = min(availableWidth / max(target.width, 1), availableHeight / max(target.height, 1))
         camera.zoom = min(max(scale, CanvasCamera.minZoom), 1.35)
-        camera.center = CGPoint(x: layout.bounds.midX, y: layout.bounds.midY)
+        camera.center = CGPoint(x: target.midX, y: target.midY)
         hasFitted = true
         fitBoundsSize = bounds.size
         updateEditorFrame()
@@ -446,8 +558,9 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
     func centerContent() {
         rebuildLayoutIfNeeded()
         guard let layout = layoutResult, !layout.bounds.isEmpty else { return }
+        let target = ContentCardLayout.contentBounds(layout: layout, cards: cardTargets)
         userHasInteracted = true
-        camera.center = CGPoint(x: layout.bounds.midX, y: layout.bounds.midY)
+        camera.center = CGPoint(x: target.midX, y: target.midY)
         updateEditorFrame()
         needsDisplay = true
     }
@@ -585,6 +698,9 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         stopFrameAnimation()
         stopDashTimer()
         displayFrames = layoutResult?.frames ?? [:]
+        cardDisplayFrames = cardTargets.mapValues(\.rect)
+        cardDisplayAlphas = cardTargets.mapValues { _ in 1 }
+        contentCards = cardTargets
         needsDisplay = true
     }
 
@@ -670,7 +786,10 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
                 ghostFrames: collapseFade?.ghostFrames ?? [:],
                 ghostLevels: collapseFade?.ghostLevels ?? [:],
                 ghostAlpha: ghostAlpha,
-                alphaOverrides: alphaOverrides
+                alphaOverrides: alphaOverrides,
+                contentCards: Array(contentCards.values),
+                cardFrames: cardDisplayFrames,
+                cardAlphas: cardDisplayAlphas
             ),
             visibleRect: visibleWorldRect.insetBy(dx: -120, dy: -120),
             in: context
@@ -1164,6 +1283,10 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         if event.clickCount == 2 {
             if let id = hitTest(worldPoint: worldPoint) {
                 beginEditing(id)
+            } else if let cardID = contentCardNode(at: worldPoint) {
+                // 双击卡片只选中节点，不能在卡片上新建头部节点
+                editor?.select(cardID)
+                needsDisplay = true
             } else {
                 addHeadAtEmptySpace(at: worldPoint)
             }
@@ -1204,6 +1327,13 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
                 clearMindMapDropPreview()
                 startDashTimer()
             }
+            needsDisplay = true
+        } else if let cardID = contentCardNode(at: worldPoint) {
+            // 点卡片 = 点它对应的节点；卡片本身不可拖，拖它就是平移画布
+            editor?.select(cardID)
+            NSAccessibility.post(element: self, notification: .selectedChildrenChanged)
+            drag = .pan(startPoint: point, startCenter: camera.center)
+            stopDashTimer()
             needsDisplay = true
         } else {
             if event.modifierFlags.contains(selectionModifierFlag) {
@@ -1760,9 +1890,40 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
             }
         }
 
+        if let animation = cardAnimation {
+            let elapsed = now - animation.startTime
+            var frames: [UUID: CGRect] = [:]
+            var alphas: [UUID: CGFloat] = [:]
+            frames.reserveCapacity(animation.to.count)
+            alphas.reserveCapacity(animation.to.count)
+            for (id, target) in animation.to {
+                let start = animation.from[id] ?? target
+                let delay = animation.delays[id] ?? 0
+                let eased = CanvasMotion.easeOutCubic((elapsed - delay) / animation.duration)
+                frames[id] = CGRect(
+                    x: start.minX + (target.minX - start.minX) * eased,
+                    y: start.minY + (target.minY - start.minY) * eased,
+                    width: start.width + (target.width - start.width) * eased,
+                    height: start.height + (target.height - start.height) * eased
+                )
+                let fromAlpha = animation.fromAlpha[id] ?? 1
+                let toAlpha = animation.toAlpha[id] ?? 1
+                alphas[id] = fromAlpha + (toAlpha - fromAlpha) * eased
+            }
+            cardDisplayFrames = frames
+            cardDisplayAlphas = alphas
+
+            if elapsed >= animation.duration + animation.maxDelay {
+                cardDisplayFrames = animation.to
+                cardDisplayAlphas = animation.toAlpha
+                cardAnimation = nil
+                pruneFadedCards()
+            }
+        }
+
         needsDisplay = true
 
-        if frameAnimation == nil && collapseFade == nil {
+        if frameAnimation == nil && collapseFade == nil && cardAnimation == nil {
             timer.invalidate()
             animationTimer = nil
         }
@@ -1776,6 +1937,12 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
     private func stopFrameAnimation() {
         if let animation = frameAnimation {
             displayFrames = animation.to
+        }
+        if let animation = cardAnimation {
+            cardDisplayFrames = animation.to
+            cardDisplayAlphas = animation.toAlpha
+            cardAnimation = nil
+            pruneFadedCards()
         }
         frameAnimation = nil
         collapseFade = nil
@@ -1836,6 +2003,15 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         guard !isReadOnly else { return }
         let point = convert(event.locationInWindow, from: nil)
         guard let id = hitTest(viewPoint: point) else {
+            if let cardID = contentCardNode(at: viewToWorld(point)) {
+                if editor?.selection.contains(cardID) != true { editor?.select(cardID) }
+                needsDisplay = true
+                let menu = (editor?.selection.count ?? 0) > 1
+                    ? batchContextMenu()
+                    : contextMenu(for: cardID)
+                NSMenu.popUpContextMenu(menu, with: event, for: self)
+                return
+            }
             if let editor, !editor.selection.isEmpty { editor.clearSelection() }
             needsDisplay = true
             NSMenu.popUpContextMenu(canvasContextMenu(), with: event, for: self)
@@ -1875,6 +2051,15 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         let menu = NSMenu()
         menu.addItem(menuItem(loc("添加子主题"), #selector(menuAddChild)))
         menu.addItem(menuItem(loc("编辑文字"), #selector(menuEdit)))
+
+        if let node = editor?.map.node(id) {
+            let hasNote = !node.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            menu.addItem(menuItem(
+                node.showsContent ? loc("收起内容") : loc("展示内容"),
+                #selector(menuToggleContent),
+                enabled: hasNote
+            ))
+        }
 
         if let editor, !editor.map.children(of: id).isEmpty {
             let collapsed = editor.map.node(id)?.collapsed == true
@@ -1994,6 +2179,11 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
     @objc private func menuEdit() {
         guard let id = editor?.selection.first else { return }
         beginEditing(id)
+    }
+
+    @objc private func menuToggleContent() {
+        guard let id = editor?.selection.first else { return }
+        editor?.toggleShowsContent(for: id)
     }
 
     @objc private func menuToggleCollapse() {

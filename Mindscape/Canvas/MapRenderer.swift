@@ -24,6 +24,10 @@ struct RenderSelection {
     var ghostLevels: [UUID: Int] = [:]
     var ghostAlpha: CGFloat = 0
     var alphaOverrides: [UUID: CGFloat] = [:]
+    /// 画布上的内容卡片（含动画中的位置与透明度）
+    var contentCards: [ContentCard] = []
+    var cardFrames: [UUID: CGRect] = [:]
+    var cardAlphas: [UUID: CGFloat] = [:]
 }
 
 enum MapRenderer {
@@ -72,7 +76,197 @@ enum MapRenderer {
             alphaOverrides: selection.alphaOverrides,
             visibleRect: visibleRect
         )
+        drawContentCards(map: map, theme: theme, selection: selection, visibleRect: visibleRect)
         drawNodes(map: map, layout: layout, theme: theme, selection: selection, visibleRect: visibleRect)
+    }
+
+    // MARK: - Content cards
+
+    /// 卡片画在连线和节点之间：节点永远压住卡片，卡片压住连线。
+    private static func drawContentCards(
+        map: MindMap,
+        theme: MapTheme,
+        selection: RenderSelection,
+        visibleRect: CGRect
+    ) {
+        guard !selection.contentCards.isEmpty,
+              let context = NSGraphicsContext.current?.cgContext else { return }
+
+        for card in selection.contentCards {
+            let alpha = (selection.cardAlphas[card.nodeID] ?? 1)
+                * (selection.dimmed.contains(card.nodeID) ? selection.dimAlpha : 1)
+                * (selection.alphaOverrides[card.nodeID] ?? 1)
+            guard alpha > 0.01 else { continue }
+
+            let offset = selection.dragNodeIDs.contains(card.nodeID) ? selection.dragOffset : .zero
+            var rect = selection.cardFrames[card.nodeID] ?? card.rect
+            rect = rect.offsetBy(dx: offset.width, dy: offset.height)
+            guard rect.insetBy(dx: -80, dy: -80).intersects(visibleRect) else { continue }
+
+            context.saveGState()
+            context.setAlpha(alpha)
+
+            if let block = card.block {
+                drawCardBrace(block: block.offsetBy(dx: offset.width, dy: offset.height), card: rect, side: card.side, theme: theme)
+            } else {
+                drawCardLeader(
+                    from: CGPoint(x: card.anchor.x + offset.width, y: card.anchor.y + offset.height),
+                    to: CGPoint(x: card.attach.x + offset.width, y: card.attach.y + offset.height),
+                    theme: theme
+                )
+            }
+            drawCardBody(map: map, card: card, rect: rect, theme: theme)
+
+            context.restoreGState()
+        }
+    }
+
+    /// 大括号：尖端指向卡片，弯钩朝子节点块。
+    private static func drawCardBrace(block: CGRect, card: CGRect, side: ContentCard.Side, theme: MapTheme) {
+        let top = block.minY
+        let bottom = block.maxY
+        guard bottom > top else { return }
+        let spikeY = min(max(card.midY, top), bottom)
+        let width = ContentCardLayout.braceWidth(span: block.height)
+        // 右侧卡片：括号的弯钩在左边、尖端朝右；左侧镜像
+        let direction: CGFloat = side == .left ? -1 : 1
+        let tipX = side == .left ? card.maxX + 2 : card.minX - 2
+        let endX = tipX - direction * width
+        let stemX = tipX - direction * width * 0.5
+        let r = max(min(width, (spikeY - top) / 2, (bottom - spikeY) / 2), 1)
+        let k: CGFloat = 0.5523
+
+        let path = NSBezierPath()
+        path.move(to: CGPoint(x: endX, y: top))
+        path.curve(
+            to: CGPoint(x: stemX, y: top + r),
+            controlPoint1: CGPoint(x: endX + (stemX - endX) * k, y: top),
+            controlPoint2: CGPoint(x: stemX, y: top + r - r * k)
+        )
+        path.line(to: CGPoint(x: stemX, y: spikeY - r))
+        path.curve(
+            to: CGPoint(x: tipX, y: spikeY),
+            controlPoint1: CGPoint(x: stemX, y: spikeY - r + r * k),
+            controlPoint2: CGPoint(x: tipX + (stemX - tipX) * k, y: spikeY)
+        )
+        path.curve(
+            to: CGPoint(x: stemX, y: spikeY + r),
+            controlPoint1: CGPoint(x: tipX + (stemX - tipX) * k, y: spikeY),
+            controlPoint2: CGPoint(x: stemX, y: spikeY + r - r * k)
+        )
+        path.line(to: CGPoint(x: stemX, y: bottom - r))
+        path.curve(
+            to: CGPoint(x: endX, y: bottom),
+            controlPoint1: CGPoint(x: stemX, y: bottom - r + r * k),
+            controlPoint2: CGPoint(x: endX + (stemX - endX) * k, y: bottom)
+        )
+        path.lineWidth = 2
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        theme.connector.setStroke()
+        path.stroke()
+    }
+
+    private static func drawCardLeader(from anchor: CGPoint, to attach: CGPoint, theme: MapTheme) {
+        let path = NSBezierPath()
+        path.move(to: anchor)
+
+        let rightward = attach.x >= anchor.x
+        let direction: CGFloat = rightward ? 1 : -1
+        let dy = abs(attach.y - anchor.y)
+        if dy > 6 {
+            // 卡片为了让开别的分支被上下挪过：用折线，别拉一根斜线穿过节点
+            let elbowX = anchor.x + direction * 16
+            path.line(to: CGPoint(x: elbowX, y: anchor.y))
+            path.line(to: CGPoint(x: elbowX, y: attach.y))
+            path.line(to: attach)
+        } else {
+            path.line(to: attach)
+        }
+        path.lineWidth = 1.3
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        theme.connector.setStroke()
+        path.stroke()
+
+        let dotRect = CGRect(x: attach.x - 2.6, y: attach.y - 2.6, width: 5.2, height: 5.2)
+        theme.accent.setFill()
+        NSBezierPath(ovalIn: dotRect).fill()
+    }
+
+    private static func drawCardBody(map: MindMap, card: ContentCard, rect: CGRect, theme: MapTheme) {
+        let radius = ContentCardLayout.cornerRadius
+        let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        let fill = card.isSummary ? theme.contentSummaryFill : theme.contentCardFill
+
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(theme.isDark ? 0.38 : 0.07)
+        shadow.shadowBlurRadius = 9
+        shadow.shadowOffset = CGSize(width: 0, height: 2)
+        shadow.set()
+        fill.setFill()
+        path.fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        theme.contentCardBorder.setStroke()
+        path.lineWidth = 1
+        path.stroke()
+
+        // 标签：一个小圆点 + 备注 / 总结
+        let tag = card.isSummary ? String(localized: "总结") : String(localized: "备注")
+        let dotRect = CGRect(x: rect.minX + ContentCardLayout.textInsetX, y: rect.minY + ContentCardLayout.topInset + 3.5, width: 5, height: 5)
+        theme.accent.withAlphaComponent(0.9).setFill()
+        NSBezierPath(ovalIn: dotRect).fill()
+
+        let tagAttributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 9, weight: .medium),
+            .foregroundColor: theme.contentCardTagText,
+            .kern: 0.8
+        ]
+        (tag as NSString).draw(at: CGPoint(x: dotRect.maxX + 5, y: rect.minY + ContentCardLayout.topInset), withAttributes: tagAttributes)
+
+        guard let note = map.node(card.nodeID)?.note else { return }
+        let textRect = CGRect(
+            x: rect.minX + ContentCardLayout.textInsetX,
+            y: rect.minY + ContentCardLayout.topInset + ContentCardLayout.tagHeight + ContentCardLayout.tagGap,
+            width: max(rect.width - ContentCardLayout.textInsetX * 2, 24),
+            height: max(rect.height - ContentCardLayout.topInset - ContentCardLayout.tagHeight - ContentCardLayout.tagGap - ContentCardLayout.bottomInset, 12)
+        )
+        drawCardText(note, in: textRect, theme: theme)
+    }
+
+    private struct CardTextKey: Hashable {
+        let text: String
+        let color: String
+    }
+
+    private static var cardTextCache: [CardTextKey: NSAttributedString] = [:]
+
+    private static func drawCardText(_ note: String, in rect: CGRect, theme: MapTheme) {
+        let display = ContentCardLayout.displayText(for: note, width: rect.width)
+        let key = CardTextKey(text: display, color: theme.contentCardText.hexString)
+        let string: NSAttributedString
+        if let cached = cardTextCache[key] {
+            string = cached
+        } else {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineSpacing = ContentCardLayout.lineSpacing
+            paragraph.lineBreakMode = .byWordWrapping
+            string = NSAttributedString(
+                string: display,
+                attributes: [
+                    .font: ContentCardLayout.bodyFont,
+                    .paragraphStyle: paragraph,
+                    .foregroundColor: theme.contentCardText
+                ]
+            )
+            if cardTextCache.count > 300 {
+                cardTextCache.removeAll(keepingCapacity: true)
+            }
+            cardTextCache[key] = string
+        }
+        string.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading])
     }
 
     // MARK: - Connectors

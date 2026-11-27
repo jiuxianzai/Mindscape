@@ -100,6 +100,26 @@ struct InspectorView: View {
                 .frame(height: 82)
                 .padding(6)
                 .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("在画布上展示备注")
+                            .font(.system(size: 11.5))
+                        Text("画布右侧显示成内容卡片")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 6)
+                    Toggle("", isOn: Binding(
+                        get: { editor.map.node(node.id)?.showsContent ?? false },
+                        set: { editor.setShowsContent($0, for: node.id) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .disabled(editor.map.node(node.id)?.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+                }
+                .padding(.top, 2)
             }
 
             IconPickerView(editor: editor, node: node)
