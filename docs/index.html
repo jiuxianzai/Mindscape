@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mindscape — 本地优先的 macOS 思维导图</title>
-<meta name="description" content="一个 5.3 MB 的 macOS 原生思维导图。数据就是一个 sqlite 文件，不登录、不订阅，默认不联网，只在检查更新时访问 GitHub。零第三方依赖，中文输入法打字不跳。">
+<meta name="description" content="一个 5.4 MB 的 macOS 原生思维导图。数据就是一个 sqlite 文件，不登录、不订阅，默认不联网，只在检查更新时访问 GitHub。零第三方依赖，中文输入法打字不跳。">
 <link rel="icon" href="screenshots/icon.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Mindscape — 本地优先的 macOS 思维导图">
-<meta property="og:description" content="5.3 MB，原生 SwiftUI + 自绘画布，零第三方依赖。数据就是一个 sqlite 文件：不登录、不订阅，默认不联网，只在检查更新时访问 GitHub。">
+<meta property="og:description" content="5.4 MB，原生 SwiftUI + 自绘画布，零第三方依赖。数据就是一个 sqlite 文件：不登录、不订阅，默认不联网，只在检查更新时访问 GitHub。">
 <meta property="og:image" content="https://jiuxianzai.github.io/Mindscape/screenshots/main.png">
 <meta property="og:url" content="https://jiuxianzai.github.io/Mindscape/">
 <meta name="twitter:card" content="summary_large_image">
@@ -222,6 +222,7 @@
     <nav class="nav-links">
       <a href="#features" data-i18n="nav.features">功能</a>
       <a href="#drag" data-i18n="nav.drag">拖动</a>
+      <a href="#cards" data-i18n="nav.cards">内容卡片</a>
       <a href="#themes" data-i18n="nav.themes">布局与主题</a>
       <a href="#install" data-i18n="nav.install">安装</a>
       <a href="https://github.com/jiuxianzai/Mindscape" data-i18n="nav.github">GitHub</a>
@@ -235,13 +236,13 @@
 
 <main id="top">
   <div class="wrap hero">
-    <div class="badge"><span class="pulse"></span><b data-version>v0.7.3</b><span data-i18n="hero.badge">正式版 · 持续更新</span></div>
+    <div class="badge"><span class="pulse"></span><b data-version>v0.7.4</b><span data-i18n="hero.badge">正式版 · 持续更新</span></div>
     <h1 class="wordmark">Mindscape</h1>
-    <p class="lead" data-i18n="hero.lead">一个 5.3 MB 的 macOS 原生思维导图。数据就是一个 sqlite 文件——不登录、不订阅，默认不联网，只在检查更新时访问 GitHub。</p>
+    <p class="lead" data-i18n="hero.lead">一个 5.4 MB 的 macOS 原生思维导图。数据就是一个 sqlite 文件——不登录、不订阅，默认不联网，只在检查更新时访问 GitHub。</p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.3/Mindscape-0.7.3.dmg" data-download>
+      <a class="btn btn-primary" href="https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.4/Mindscape-0.7.4.dmg" data-download>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg>
-        <span data-i18n="hero.cta">下载 0.7.3</span> <span style="opacity:.6" data-filesize>5.3 MB</span>
+        <span data-i18n="hero.cta">下载 0.7.4</span> <span style="opacity:.6" data-filesize>5.4 MB</span>
       </a>
       <a class="btn btn-ghost" href="https://github.com/jiuxianzai/Mindscape/releases">
         <span data-i18n="hero.stable">所有版本</span>
@@ -251,7 +252,7 @@
         <span data-i18n="hero.src">查看源码</span>
       </a>
     </div>
-    <p class="meta-line"><span>macOS 14+</span><span>Universal</span><span>MIT</span><span>192 <span data-i18n="meta.tests">个测试</span></span><span data-i18n="meta.zero">零第三方依赖</span></p>
+    <p class="meta-line"><span>macOS 14+</span><span>Universal</span><span>MIT</span><span>222 <span data-i18n="meta.tests">个测试</span></span><span data-i18n="meta.zero">零第三方依赖</span></p>
   </div>
 
   <div class="wrap shot">
@@ -262,10 +263,10 @@
 
   <div class="wrap">
     <div class="stats">
-      <div class="stat"><b>5.3 MB</b><span data-i18n="stat.size">完整安装包</span></div>
+      <div class="stat"><b>5.4 MB</b><span data-i18n="stat.size">完整安装包</span></div>
       <div class="stat"><b>0</b><span data-i18n="stat.deps">第三方依赖</span></div>
-      <div class="stat"><b>18,095</b><span data-i18n="stat.loc">行 Swift</span></div>
-      <div class="stat"><b>192</b><span data-i18n="stat.tests">个 XCTest</span></div>
+      <div class="stat"><b>20,121</b><span data-i18n="stat.loc">行 Swift</span></div>
+      <div class="stat"><b>222</b><span data-i18n="stat.tests">个 XCTest</span></div>
     </div>
   </div>
 
@@ -273,7 +274,7 @@
     <div class="wrap">
       <p class="eyebrow" data-i18n="why.eyebrow">为什么是 Mindscape</p>
       <h2 data-i18n="why.title">不是又一个网页套壳的思维导图</h2>
-      <p class="section-lead" data-i18n="why.lead">画布是自绘的 NSView，不是 WebView。所以大图缩放跟手、启动即时、安装包只有 5.3 MB。</p>
+      <p class="section-lead" data-i18n="why.lead">画布是自绘的 NSView，不是 WebView。所以大图缩放跟手、启动即时、安装包只有 5.4 MB。</p>
 
       <div class="cards">
         <div class="card">
@@ -371,6 +372,22 @@
     </div>
   </section>
 
+  <section id="cards">
+    <div class="wrap">
+      <p class="eyebrow" data-i18n="cc.eyebrow">内容卡片</p>
+      <h2 data-i18n="cc.title">备注摊到画布上，一组内容收成一张卡</h2>
+      <p class="section-lead" data-i18n="cc.lead">属性面板里打开「在画布上展示备注」：叶子节点是一张小卡片，有子节点的节点是一张「总结卡」——大括号从卡片尖端伸出，把整块子节点括到卡片上。卡片位置跟着布局走，配色只从当前主题里取。</p>
+      <figure class="demo-fig">
+        <img src="screenshots/content-card.png" width="1280" height="800" loading="lazy" alt="内容卡片：总结卡把整块子节点括到卡片上">
+        <figcaption data-i18n="cc.cap1">实录：两条分支各挂一张总结卡，叶子节点的备注是一张小卡片</figcaption>
+      </figure>
+      <figure class="demo-fig">
+        <img src="screenshots/content-card-brace.png" width="1280" height="800" loading="lazy" alt="括号图里的总结卡，和自由布局一样自带括号">
+        <figcaption data-i18n="cc.cap2">括号图里同样自带括号，和自由布局一个样式</figcaption>
+      </figure>
+    </div>
+  </section>
+
   <section id="themes">
     <div class="wrap">
       <p class="eyebrow" data-i18n="th.eyebrow">配色</p>
@@ -418,7 +435,7 @@
 
       <p class="migrate" data-i18n="in.migrate">从 XMind / FreeMind 来？在源应用里导出 <b>OPML</b>，回到 Mindscape 按 ⇧⌘I 导入即可，结构和文字都会保留。<a href="https://github.com/jiuxianzai/Mindscape#%E4%BB%8E-xmind--freemind-%E8%BF%81%E7%A7%BB">详细步骤 →</a></p>
 
-      <p class="migrate" data-i18n="in.update">当前为 <b>0.7.3</b> 正式版：括号图重做成真正的大括号——一个大括号把「整体」和它的「部分」括在一起，同一层级按列对齐。首次启动会依次询问自动检查更新、是否一键安装 Agent Skill。</p>
+      <p class="migrate" data-i18n="in.update">当前为 <b>0.7.4</b> 正式版：节点内容卡片——备注能摊到画布上，有子节点的节点是一张「总结卡」，大括号把整块子节点括到卡片上。首次启动会依次询问自动检查更新、是否一键安装 Agent Skill。</p>
     </div>
   </section>
 
@@ -481,14 +498,14 @@ const THEMES = [
 
 const I18N = {
   zh: {
-    'nav.features':'功能','nav.drag':'拖动','nav.themes':'布局与主题','nav.install':'安装','nav.github':'GitHub',
+    'nav.features':'功能','nav.drag':'拖动','nav.cards':'内容卡片','nav.themes':'布局与主题','nav.install':'安装','nav.github':'GitHub',
     'hero.badge':'正式版 · 持续更新',
-    'hero.lead':'一个 5.3 MB 的 macOS 原生思维导图。数据就是一个 sqlite 文件——不登录、不订阅，默认不联网，只在检查更新时访问 GitHub。',
-    'hero.cta':'下载 0.7.3','hero.stable':'所有版本','hero.src':'查看源码',
+    'hero.lead':'一个 5.4 MB 的 macOS 原生思维导图。数据就是一个 sqlite 文件——不登录、不订阅，默认不联网，只在检查更新时访问 GitHub。',
+    'hero.cta':'下载 0.7.4','hero.stable':'所有版本','hero.src':'查看源码',
     'meta.tests':'个测试','meta.zero':'零第三方依赖',
     'stat.size':'完整安装包','stat.deps':'第三方依赖','stat.loc':'行 Swift','stat.tests':'个 XCTest',
     'why.eyebrow':'为什么是 Mindscape','why.title':'不是又一个网页套壳的思维导图',
-    'why.lead':'画布是自绘的 NSView，不是 WebView。所以大图缩放跟手、启动即时、安装包只有 5.3 MB。',
+    'why.lead':'画布是自绘的 NSView，不是 WebView。所以大图缩放跟手、启动即时、安装包只有 5.4 MB。',
     'f1.t':'原生性能','f1.d':'自绘 Core Graphics 画布，缩放时直接变换坐标系，而不是缩放上千个视图。大图拖拽、折叠都不掉帧。',
     'f2.t':'数据是一个文件','f2.d':'所有导图存在一个 SQLite 文件里，WAL 模式自动保存。断网可用，没有账号，没有遥测；默认不联网，只在检查更新时访问 GitHub。',
     'f3.t':'8 种布局 · 8 套主题','f3.d':'思维导图支持拖动排序与「记住布局 / 平衡布局」，逻辑图、组织架构、树形、时间轴、括号图、自由布局一应俱全。浅色/深色主题按文件分别记忆；自由布局按住 ⌥ 拖到节点可迁移并保留位置。',
@@ -515,7 +532,8 @@ const I18N = {
     'in.s3t':'第一次打开','in.s3d':'右键 →「打开」，或按下面的命令去掉隔离属性。之后就正常双击启动。',
     'in.warn':'当前版本是 ad-hoc 签名、没有公证，Gatekeeper 可能拦住首次启动。用这条命令去掉隔离属性即可（只需一次）：',
     'in.migrate':'从 XMind / FreeMind 来？在源应用里导出 <b>OPML</b>，回到 Mindscape 按 ⇧⌘I 导入即可，结构和文字都会保留。<a href="https://github.com/jiuxianzai/Mindscape#%E4%BB%8E-xmind--freemind-%E8%BF%81%E7%A7%BB">详细步骤 →</a>',
-    'in.update':'当前为 <b>0.7.3</b> 正式版：括号图重做成真正的大括号——一个大括号把「整体」和它的「部分」括在一起，同一层级按列对齐。首次启动会依次询问自动检查更新、是否一键安装 Agent Skill。',
+    'in.update':'当前为 <b>0.7.4</b> 正式版：节点内容卡片——备注能摊到画布上，有子节点的节点是一张「总结卡」，大括号把整块子节点括到卡片上。首次启动会依次询问自动检查更新、是否一键安装 Agent Skill。',
+    'cc.eyebrow':'内容卡片','cc.title':'备注摊到画布上，一组内容收成一张卡','cc.lead':'属性面板里打开「在画布上展示备注」：叶子节点是一张小卡片，有子节点的节点是一张「总结卡」，大括号从卡片尖端伸出、把整块子节点括到卡片上。卡片位置跟着布局走，配色只从当前主题里取。','cc.cap1':'实录：两条分支各挂一张总结卡，叶子节点的备注是一张小卡片','cc.cap2':'括号图里同样自带括号，和自由布局一个样式',
     'agent.eyebrow':'AI Agent','agent.title':'让你的 Agent 直接画图',
     'agent.lead':'Mindscape 在 App 内提供只监听本机的 OpenAPI 服务。Claude Code、Codex、DSH、OpenCode 装上 Skill 后，就能建目录、画导图、导出。',
     'agent.s1t':'1. 打开开关','agent.s1d':'设置 → AI Agent，允许本地 Agent 操作。默认关闭；Agent 调用时才启动，空闲 10 分钟自动关闭。',
@@ -525,14 +543,14 @@ const I18N = {
     'ft.made':'用 SwiftUI 和 Core Graphics 手写。','ft.rel':'版本发布','ft.log':'更新日志'
   },
   en: {
-    'nav.features':'Features','nav.drag':'Drag','nav.themes':'Layouts & themes','nav.install':'Install','nav.github':'GitHub',
+    'nav.features':'Features','nav.drag':'Drag','nav.cards':'Cards','nav.themes':'Layouts & themes','nav.install':'Install','nav.github':'GitHub',
     'hero.badge':'Stable · actively built',
-    'hero.lead':'A 5.3 MB native mind map for macOS. Everything lives in one SQLite file — no account, no cloud, no subscription. Offline by default; it only goes online to check for updates.',
-    'hero.cta':'Download 0.7.3','hero.stable':'All releases','hero.src':'View source',
+    'hero.lead':'A 5.4 MB native mind map for macOS. Everything lives in one SQLite file — no account, no cloud, no subscription. Offline by default; it only goes online to check for updates.',
+    'hero.cta':'Download 0.7.4','hero.stable':'All releases','hero.src':'View source',
     'meta.tests':'tests','meta.zero':'zero dependencies',
     'stat.size':'app bundle','stat.deps':'dependencies','stat.loc':'lines of Swift','stat.tests':'XCTest cases',
     'why.eyebrow':'Why Mindscape','why.title':'Not another web app in a window',
-    'why.lead':'The canvas is a hand-drawn NSView, not a WebView. Large maps stay responsive, launch is instant, and the whole app is 5.3 MB.',
+    'why.lead':'The canvas is a hand-drawn NSView, not a WebView. Large maps stay responsive, launch is instant, and the whole app is 5.4 MB.',
     'f1.t':'Native performance','f1.d':'A Core Graphics canvas that transforms the coordinate system instead of scaling thousands of views. Panning and collapsing large maps stay smooth.',
     'f2.t':'Your data is one file','f2.d':'Every map lives in a single SQLite file with WAL autosave. Offline by default, no account, no telemetry — GitHub is contacted only for update checks.',
     'f3.t':'8 layouts · 8 themes','f3.d':'Mind map with drag sorting and Remember / Balanced branch layout, plus logic chart, org chart, tree, timeline, brace map and free-form. Light and dark themes are remembered per map; in free-form layout, ⌥-drag onto a node to reparent without moving it.',
@@ -559,7 +577,8 @@ const I18N = {
     'in.s3t':'First launch','in.s3d':'Right-click → Open, or run the command below to clear the quarantine flag. After that, double-click works normally.',
     'in.warn':'This build is ad-hoc signed and not notarized, so Gatekeeper may block the first launch. Clear the quarantine flag once:',
     'in.migrate':'Coming from XMind or FreeMind? Export <b>OPML</b> from the source app, then press ⇧⌘I in Mindscape — structure and text come across. <a href="https://github.com/jiuxianzai/Mindscape/blob/main/README.en.md#coming-from-xmind-mindnode-or-freemind">Details →</a>',
-    'in.update':'The current build is <b>0.7.3</b> (stable): brace maps were rebuilt around real curly braces — one brace brackets the whole and its parts, and every level lines up in a column. The first launch asks about automatic updates and installing the agent skill — both off by default.',
+    'in.update':'The current build is <b>0.7.4</b> (stable): node content cards — notes can live on the canvas, and a node with children gets a summary card whose brace wraps the whole block. The first launch asks about automatic updates and installing the agent skill — both off by default.',
+    'cc.eyebrow':'Content cards','cc.title':'Notes on the canvas, one group summarised by one card','cc.lead':'Turn on “Show note on canvas” in the inspector. A leaf gets a small card; a node with children gets a summary card whose brace wraps the whole block of children. Placement follows the layout, and colours come only from the current theme.','cc.cap1':'Recorded: two branches, each with a summary card; a leaf note is a small card','cc.cap2':'In a brace map the card brings its own brace, exactly like the free-form layout',
     'agent.eyebrow':'AI Agent','agent.title':'Let your agent draw',
     'agent.lead':'Mindscape exposes a local-only OpenAPI service. Install the skill for Claude Code, Codex, DSH, or OpenCode and let it create folders, draw maps, and export.',
     'agent.s1t':'1. Enable','agent.s1d':'Settings → AI Agent, allow local agents. Off by default; starts on demand and stops after 10 idle minutes.',

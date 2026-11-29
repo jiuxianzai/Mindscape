@@ -14,9 +14,9 @@
   <img src="https://img.shields.io/badge/Swift-5-orange?style=flat-square" alt="Swift 5">
   <img src="https://img.shields.io/badge/dependencies-0-brightgreen?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/data-local-blue?style=flat-square" alt="Local only">
-  <img src="https://img.shields.io/badge/tests-192-brightgreen?style=flat-square" alt="192 tests">
+  <img src="https://img.shields.io/badge/tests-222-brightgreen?style=flat-square" alt="222 tests">
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License">
-  <img src="https://img.shields.io/badge/status-0.7.3-lightgrey?style=flat-square" alt="Status 0.7.3">
+  <img src="https://img.shields.io/badge/status-0.7.4-lightgrey?style=flat-square" alt="Status 0.7.4">
 </p>
 
 <p align="center">
@@ -27,19 +27,20 @@
 
 Mindscape 是一个纯本地的 macOS 思维导图应用：打开即画，数据全部保存在本机。它没有登录、没有云同步、不依赖任何第三方库；默认不联网，只有手动检查更新或在设置里开启自动检查时才会访问 GitHub。
 
-当前版本：**0.7.3**（功能和数据结构仍可能调整）
+当前版本：**0.7.4**（功能和数据结构仍可能调整）
 
-### 0.7.3 新增
+### 0.7.4 新增
 
-- 括号图重做成真正的大括号：一个大括号从「整体」出发，尖端指向整体，上下两端弯钩落在首尾两个部分上，中间的部分全部落在括号范围内；每一级都有自己的括号（修好 [#4](https://github.com/jiuxianzai/Mindscape/issues/4)）
-- 括号图按深度分列：同一层级的节点左边缘对齐成一列，父节点在自己这棵子树内垂直居中
-- 拖动落空时的提示：括号图、逻辑图、组织架构、树形、时间轴里普通拖动没改变任何东西时，底部提示「调整同级顺序：按住 ⌥ 拖到同级节点上」，每次启动只提示一次
+- **节点内容卡片**：属性面板里打开「在画布上展示备注」，备注就摊到画布上。叶子节点、折叠的节点是一张小卡片，一根短线连过去；有子节点的节点是一张**总结卡**——大括号从卡片尖端伸出，把整块子节点括起来
+- 卡片跟着布局走：思维导图按分支方向摆在左右两侧，组织架构 / 树形 / 时间轴改成整块下方 + 横向括号，括号图和自由布局一样自带括号
+- 卡片只从当前主题内部取色，换主题跟着换；双击卡片直接编辑备注，卡片文字参与 ⌘F 搜索高亮，导出 PNG / PDF 也带卡片
+- 841 个节点的卡片排布 56ms → 2.4ms（子节点索引、文字宽度缓存、超长备注提前截断）
 
 ---
 
 ## 截图
 
-截图和 GIF 全部来自 **0.7.3**（示例数据），在 macOS 虚拟机里实拍。
+截图和 GIF 全部来自 **0.7.4**（示例数据），在 macOS 虚拟机里实拍。
 
 <p align="center">
   <img src="docs/screenshots/main.png" width="100%" alt="主界面：目录、画布与 27 个节点的路线图">
@@ -55,6 +56,10 @@ Mindscape 是一个纯本地的 macOS 思维导图应用：打开即画，数据
 
 <p align="center">
   <img src="docs/screenshots/brace.png" width="100%" alt="括号图：一个大括号把「整体」和它的「部分」括起来，同一层级按列对齐">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/content-card.png" width="100%" alt="内容卡片：有子节点的节点是一张「总结卡」，大括号把整块子节点括到卡片上">
 </p>
 
 <p align="center">
@@ -88,7 +93,7 @@ Mindscape 是一个纯本地的 macOS 思维导图应用：打开即画，数据
 ## 为什么是 Mindscape
 
 - **本地优先**：所有导图在一个 SQLite 文件里，断网可用，不登录，不上传。
-- **原生性能**：画布是自绘 `NSView`，不是 Web/Electron；大图缩放、拖拽仍然跟手，整个 app 只有 5.2 MB。
+- **原生性能**：画布是自绘 `NSView`，不是 Web/Electron；大图缩放、拖拽仍然跟手，整个 app 只有 5.4 MB。
 - **中文输入法友好**：用拼音组字时节点随着候选实时变宽，不会「先折行再弹回」，候选框始终贴着光标——这是 Web 画布类思维导图最常翻车的地方。
 - **动效克制**：折叠/展开按层级错峰落位，残影淡出、控件跟随淡入，不做“整屏闪跳”。
 - **开箱好看**：8 套主题、8 种布局、现代留白与陶土色视觉，不需要自己调样式。
@@ -134,6 +139,15 @@ Mindscape 是一个纯本地的 macOS 思维导图应用：打开即画，数据
 - 折叠控件有手型指针与高亮反馈；动画期间命中判定跟随当前可见帧
 - 分层错峰动画：父节点先动，子节点按深度依次跟上（每层 20ms，最多 2 层）
 - 残影淡出被压在真实节点之下，不会出现“字叠字”
+
+### 内容卡片
+
+- 备注可以直接摊在画布上：属性面板的「在画布上展示备注」，或右键菜单的「展示内容 / 收起内容」
+- 叶子节点、折叠的节点是一张小卡片，一根短线连到节点
+- 有子节点的节点是一张**总结卡**：大括号从卡片尖端伸出、罩住整块子节点，读作「这一组内容的总结」
+- 卡片位置跟着布局走：思维导图在左右两侧；组织架构、树形、时间轴在整块下方 + 横向括号；括号图与自由布局一致
+- 配色只从当前主题内部取色，深浅色主题都自动适配；总结卡比备注卡更实一点
+- 双击卡片打开属性面板并聚焦备注；卡片文字参与 ⌘F 搜索高亮；导出 PNG / PDF 会带上卡片
 
 ### 布局（8 种）
 
@@ -257,7 +271,7 @@ Mindscape 是一个纯本地的 macOS 思维导图应用：打开即画，数据
 
 ### 下载
 
-**下载**：[`Mindscape-0.7.3.dmg`](https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.3/Mindscape-0.7.3.dmg)，打开后把 Mindscape 拖进 Applications。
+**下载**：[`Mindscape-0.7.4.dmg`](https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.4/Mindscape-0.7.4.dmg)，打开后把 Mindscape 拖进 Applications。
 
 当前构建为 **ad-hoc 签名**，没有 notarization。首次打开如果被 Gatekeeper 拦下：
 
@@ -285,7 +299,7 @@ open Mindscape.xcodeproj
 打包与本地安装：
 
 ```bash
-make package    # 生成 dist/Mindscape-0.7.3.dmg、.zip 和 .dmg.sha256
+make package    # 生成 dist/Mindscape-0.7.4.dmg、.zip 和 .dmg.sha256
 make publish    # 用 gh 创建 GitHub Release（需已 gh auth login）
 make install    # 安装到 /Applications 并启动
 ```
@@ -404,7 +418,7 @@ Agent 也可以直接访问 `http://127.0.0.1:47821/openapi.json`（实际端口
 | 图标 | SF Symbols |
 | 数据 | 系统 `libsqlite3`，WAL 模式 |
 | 工程 | XcodeGen（`project.yml`） |
-| 测试 | XCTest（192 个用例，含画布交互与渲染回归） |
+| 测试 | XCTest（222 个用例，含画布交互与渲染回归） |
 | 最低系统 | macOS 14 |
 | 架构 | Universal（arm64 + x86_64） |
 | 第三方依赖 | 无 |

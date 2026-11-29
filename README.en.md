@@ -14,9 +14,9 @@
   <img src="https://img.shields.io/badge/Swift-5-orange?style=flat-square" alt="Swift 5">
   <img src="https://img.shields.io/badge/dependencies-0-brightgreen?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/data-local-blue?style=flat-square" alt="Local only">
-  <img src="https://img.shields.io/badge/tests-192-brightgreen?style=flat-square" alt="192 tests">
+  <img src="https://img.shields.io/badge/tests-222-brightgreen?style=flat-square" alt="222 tests">
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License">
-  <img src="https://img.shields.io/badge/status-0.7.3-lightgrey?style=flat-square" alt="Status 0.7.3">
+  <img src="https://img.shields.io/badge/status-0.7.4-lightgrey?style=flat-square" alt="Status 0.7.4">
 </p>
 
 <p align="center">
@@ -27,19 +27,20 @@
 
 Mindscape is a native macOS mind-mapping app built for people who want to think on a canvas and keep the result on their own disk. It opens straight into a canvas, saves continuously, and never asks you to sign in.
 
-**Current version: 0.7.3** — features and the data format may still change.
+**Current version: 0.7.4** — features and the data format may still change.
 
-### What's new in 0.7.3
+### What's new in 0.7.4
 
-- Brace map rebuilt around real curly braces: one brace leaves the whole with its tip pointing at it, its two hooks land on the first and last part, and every part in between sits inside the brace. Each level gets its own brace (fixes [#4](https://github.com/jiuxianzai/Mindscape/issues/4))
-- Brace maps align by depth: nodes on the same level share a left edge, and each parent is vertically centred on its own subtree
-- A hint for drags that do nothing: in brace map, logic chart, org chart, tree and timeline, a plain drag that changes nothing now shows a tip at the bottom of the canvas — hold Option and drop on a sibling to reorder. Once per launch.
+- **Node content cards.** Turn on “Show note on canvas” in the inspector and the note moves onto the canvas. Leaves and collapsed nodes get a small card tied by a short line; a node with children gets a **summary card** — a brace leaves the card with its tip and wraps the whole block of children
+- Cards follow the layout: left/right beside branches in the mind map, below the block with a horizontal brace in org chart, tree and timeline; the brace map draws its own brace exactly like the free-form layout
+- Card colours come only from the current theme, so they change with it; double-click a card to edit the note, cards take part in ⌘F search highlighting, and PNG / PDF exports include them
+- Card layout for an 841-node map: 56ms → 2.4ms
 
 ---
 
 ## Screenshots
 
-All screenshots and GIFs are from **0.7.3** (sample data), captured on a real macOS VM.
+All screenshots and GIFs are from **0.7.4** (sample data), captured on a real macOS VM.
 
 <p align="center">
   <img src="docs/screenshots/main.png" width="100%" alt="Main window: folders, canvas and a 27-node roadmap">
@@ -55,6 +56,10 @@ All screenshots and GIFs are from **0.7.3** (sample data), captured on a real ma
 
 <p align="center">
   <img src="docs/screenshots/brace.png" width="100%" alt="Brace map: one large brace brackets the whole with its parts, every level aligned in columns">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/content-card.png" width="100%" alt="Content cards: a node with children gets a summary card, with a brace wrapping the whole block">
 </p>
 
 <p align="center">
@@ -88,7 +93,7 @@ All screenshots and GIFs are from **0.7.3** (sample data), captured on a real ma
 ## Why Mindscape
 
 - **Local-first.** All maps sit in a single SQLite file. Works offline, no login, nothing uploaded.
-- **Native, and small.** The canvas is a hand-drawn `NSView`, not a WebView. The whole app is a 5.2 MB download with zero third-party libraries — no Electron runtime, no bundled browser.
+- **Native, and small.** The canvas is a hand-drawn `NSView`, not a WebView. The whole app is a 5.4 MB download with zero third-party libraries — no Electron runtime, no bundled browser.
 - **CJK input-method friendly.** While you compose text with Pinyin or Zhuyin, the node grows as you type instead of wrapping and snapping back, and the candidate window stays glued to the caret. This is the detail that usually breaks in Web-canvas mind maps.
 - **Restrained motion.** Collapsing a branch staggers children by depth instead of flashing the whole screen; ghosts fade under the real nodes.
 - **Good-looking out of the box.** 8 themes and 8 layouts. You don't have to style anything.
@@ -122,6 +127,15 @@ All screenshots and GIFs are from **0.7.3** (sample data), captured on a real ma
 - Collapsed branches show a persistent count badge of hidden nodes
 - Clicking the badge expands; rapid clicks are never swallowed as a double-click
 - Depth-staggered animation (20 ms per level, max 2 levels)
+
+### Content cards
+
+- Notes can live on the canvas: “Show note on canvas” in the inspector, or “Show Content / Hide Content” in the context menu
+- Leaves and collapsed nodes get a small card joined by a short line
+- A node with children gets a **summary card**: a brace leaves the card and wraps the entire block of children — “this is the summary of that group”
+- Placement follows the layout: beside branches in the mind map; below the block with a horizontal brace in org chart, tree and timeline; the brace map matches the free-form layout
+- Colours are mixed only from the current theme and adapt to light and dark; a summary card is slightly denser than a note card
+- Double-click a card to open the inspector and focus the note; cards take part in ⌘F highlighting; PNG / PDF exports include them
 
 ### Layouts & themes
 
@@ -171,7 +185,7 @@ Always-available menu bar item: open the app, quick new map, new from template, 
 
 ### Download
 
-Download [`Mindscape-0.7.3.dmg`](https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.3/Mindscape-0.7.3.dmg), open it, and drag Mindscape into Applications.
+Download [`Mindscape-0.7.4.dmg`](https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.4/Mindscape-0.7.4.dmg), open it, and drag Mindscape into Applications.
 
 This build is **ad-hoc signed and not notarized**. If Gatekeeper blocks the first launch, run:
 
@@ -196,7 +210,7 @@ xcodegen generate && open Mindscape.xcodeproj
 Packaging and local install:
 
 ```bash
-make package    # writes dist/Mindscape-0.7.3.dmg, .zip, and .dmg.sha256
+make package    # writes dist/Mindscape-0.7.4.dmg, .zip, and .dmg.sha256
 make publish    # creates the GitHub Release via gh (requires gh auth login)
 make install    # installs to /Applications and launches
 ```
@@ -303,7 +317,7 @@ Tables: `documents` (metadata + full map JSON + folder), `folders`, `snapshots` 
 | Icons | SF Symbols (102 symbols) |
 | Storage | System `libsqlite3`, WAL mode |
 | Project | XcodeGen (`project.yml`) |
-| Tests | XCTest, 192 cases including canvas interaction and render regressions |
+| Tests | XCTest, 222 cases including canvas interaction and render regressions |
 | Minimum OS | macOS 14 |
 | Architecture | Universal (arm64 + x86_64) |
 | Third-party dependencies | None |
