@@ -174,18 +174,43 @@ final class ContentCardLayoutTests: XCTestCase {
         XCTAssertEqual(card.rect.midX, frame.midX, accuracy: 1)
     }
 
-    func testBraceMapDoesNotStackSecondBrace() {
-        var (map, _, branch, _) = makeBranchMap(layout: .braceMap)
+    /// 括号图的总结卡和自由布局一个样：摆在整块右侧、自带大括号，不再只挂一根引线。
+    func testBraceMapSummaryCardFollowsFreeLayout() {
+        var (map, _, branch, kids) = makeBranchMap(layout: .braceMap)
         let index = nodeIndex(of: branch, in: map)
         map.nodes[index].note = "括号图里的总结"
         map.nodes[index].showsContent = true
 
         let layout = LayoutEngine.layout(map)
         let cards = ContentCardLayout.cards(for: map, layout: layout)
-        guard let card = cards[branch] else { return XCTFail("missing card") }
+        guard let card = cards[branch], let block = card.block else { return XCTFail("missing summary") }
 
         XCTAssertEqual(card.kind, .summary)
-        XCTAssertNil(card.block, "括号图已经有一层括号了")
+        XCTAssertEqual(card.side, .right)
+        XCTAssertTrue(card.drawsBrace, "总结卡要自己带括号")
+        XCTAssertEqual(card.rect.midY, block.midY, accuracy: 1)
+        let offset = ContentCardLayout.braceGap + ContentCardLayout.braceWidth(span: block.height) + 2
+        XCTAssertEqual(card.rect.minX - block.maxX, offset, accuracy: 0.5, "和自由布局一样留出括号的宽度")
+        for kid in kids {
+            guard let frame = layout.frames[kid] else { return XCTFail("kid not laid out") }
+            XCTAssertTrue(block.contains(frame))
+            XCTAssertFalse(card.rect.intersects(frame))
+        }
+    }
+
+    /// 不管哪种布局，总结卡都得是「一块内容 + 一层括号」的形状。
+    func testEveryLayoutSummaryCardDrawsItsOwnBrace() {
+        for layout in MapLayout.allCases where layout != .free {
+            var (map, _, branch, _) = makeBranchMap(layout: layout)
+            let index = nodeIndex(of: branch, in: map)
+            map.nodes[index].note = "总结"
+            map.nodes[index].showsContent = true
+
+            let cards = ContentCardLayout.cards(for: map, layout: LayoutEngine.layout(map))
+            guard let card = cards[branch] else { return XCTFail("\(layout.rawValue) 缺总结卡") }
+            XCTAssertEqual(card.kind, .summary, layout.rawValue)
+            XCTAssertTrue(card.drawsBrace, "\(layout.rawValue) 的总结卡要带括号")
+        }
     }
 
     func testCardColorsStayInThemeFamily() {

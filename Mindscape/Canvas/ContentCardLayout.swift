@@ -437,10 +437,6 @@ enum ContentCardLayout {
         let span = max(block.height, 1)
         let offset = braceGap + braceWidth(span: span) + 2
 
-        // 括号图自己已经有一组大括号了，再叠一层会瞎；只补一根短线
-        let drawsBrace = map.layout != .braceMap
-        let braceBlock = drawsBrace ? block : nil
-
         if side == .left {
             let rect = CGRect(
                 x: block.minX - offset - width,
@@ -449,7 +445,7 @@ enum ContentCardLayout {
                 height: height
             )
             return ContentCard(
-                nodeID: node.id, kind: .summary, side: .left, rect: rect, block: braceBlock,
+                nodeID: node.id, kind: .summary, side: .left, rect: rect, block: block,
                 anchor: CGPoint(x: block.minX, y: block.midY),
                 attach: CGPoint(x: rect.maxX, y: rect.midY)
             )
@@ -461,7 +457,7 @@ enum ContentCardLayout {
             height: height
         )
         return ContentCard(
-            nodeID: node.id, kind: .summary, side: .right, rect: rect, block: braceBlock,
+            nodeID: node.id, kind: .summary, side: .right, rect: rect, block: block,
             anchor: CGPoint(x: block.maxX, y: block.midY),
             attach: CGPoint(x: rect.minX, y: rect.midY)
         )
