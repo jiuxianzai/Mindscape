@@ -78,6 +78,16 @@ enum ContentCardLayout {
         max(ceil(tagHeight + tagGap + text.height + topInset + bottomInset), minHeight)
     }
 
+    /// 卡片在布局里需要占用的高度（和 makeCard 的口径一致）。
+    /// 布局引擎拿它把相邻节点的间距撑开，卡片就不用再靠 avoiding 上下挪。
+    static func reservedHeight(for note: String, level: Int) -> CGFloat? {
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let width = cardWidth(for: trimmed, level: level)
+        let text = textLayout(for: trimmed, width: width - textInsetX * 2)
+        return cardHeight(for: text)
+    }
+
     /// 内容短就别撑满整条最大宽度，卡片会更好看。
     static func cardWidth(for note: String, level: Int) -> CGFloat {
         let source = bounded(note)
@@ -85,11 +95,12 @@ enum ContentCardLayout {
         if let cached = widthCache[key] { return cached }
 
         let maxWidth = width(forLevel: level)
-        let attributes: [NSAttributedString.Key: Any] = [.font: bodyFont]
-        let single = (source as NSString).boundingRect(
+        // 量的是去掉 Markdown 标记后的自然宽度，`**` 这类符号不再占位置
+        let attributed = NoteMarkdown.attributed(NoteMarkdown.parse(source))
+        let single = attributed.boundingRect(
             with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: attributes
+            context: nil
         ).width
         let width = min(max(ceil(single) + textInsetX * 2, minWidth), maxWidth)
         if widthCache.count > 400 { widthCache.removeAll(keepingCapacity: true) }
@@ -106,6 +117,8 @@ enum ContentCardLayout {
     struct TextLayout {
         /// 真正要画出来的文字（超长时已经截好并补了省略号）
         let display: String
+        /// 同一段文字的带样式版本：字体、段落、语义角色都在里面，颜色绘制时再补
+        let attributed: NSAttributedString
         let height: CGFloat
         let truncated: Bool
     }
@@ -135,22 +148,11 @@ enum ContentCardLayout {
 
     private static var textCache: [TextKey: TextLayout] = [:]
 
-    private static var paragraphStyle: NSParagraphStyle {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = lineSpacing
-        paragraph.lineBreakMode = .byWordWrapping
-        return paragraph
-    }
-
-    private static func measure(_ string: String, width: CGFloat) -> CGFloat {
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: bodyFont,
-            .paragraphStyle: paragraphStyle
-        ]
-        return ceil((string as NSString).boundingRect(
+    private static func measure(_ string: NSAttributedString, width: CGFloat) -> CGFloat {
+        ceil(string.boundingRect(
             with: CGSize(width: max(width, 24), height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: attributes
+            context: nil
         ).height)
     }
 
@@ -159,16 +161,27 @@ enum ContentCardLayout {
         let key = TextKey(text: source, width: Int((width * 2).rounded()))
         if let cached = textCache[key] { return cached }
 
-        let full = measure(source, width: width)
+        let attributed = NoteMarkdown.attributed(NoteMarkdown.parse(source))
+        let full = measure(attributed, width: width)
         let lineHeight = bodyFont.ascender - bodyFont.descender + bodyFont.leading + lineSpacing
         let maxHeight = ceil(lineHeight * CGFloat(maxLines))
+        let clipped = source.count < note.count
 
-        var result = TextLayout(display: source, height: full, truncated: source.count < note.count)
+        var display = attributed
+        var height = full
+        var truncated = clipped
         if full > maxHeight + 0.5 {
-            let display = truncated(source, width: width, maxHeight: maxHeight)
-            result = TextLayout(display: display, height: measure(display, width: width), truncated: true)
+            display = fitting(attributed, width: width, maxHeight: maxHeight)
+            height = measure(display, width: width)
+            truncated = true
         }
 
+        let result = TextLayout(
+            display: display.string,
+            attributed: display,
+            height: height,
+            truncated: truncated
+        )
         if textCache.count > 400 {
             textCache.removeAll(keepingCapacity: true)
         }
@@ -180,13 +193,33 @@ enum ContentCardLayout {
         textLayout(for: note, width: width).display
     }
 
+    private struct ThemedKey: Hashable {
+        let note: String
+        let width: Int
+        let theme: String
+    }
+
+    private static var themedCache: [ThemedKey: NSAttributedString] = [:]
+
+    /// 卡片真正要画的属性串：在测量结果上按当前主题补颜色。
+    /// 测量只缓存一次，换主题不用重新排版。
+    static func themedText(for note: String, width: CGFloat, theme: MapTheme) -> NSAttributedString {
+        let key = ThemedKey(note: note, width: Int((width * 2).rounded()), theme: theme.id)
+        if let cached = themedCache[key] { return cached }
+
+        let layout = textLayout(for: note, width: width)
+        let themed = NoteMarkdown.colorized(layout.attributed, palette: theme.noteMarkdownPalette)
+        if themedCache.count > 300 {
+            themedCache.removeAll(keepingCapacity: true)
+        }
+        themedCache[key] = themed
+        return themed
+    }
+
     /// 找出最后一条能完整放下的行，从那里截断并补省略号。
-    private static func truncated(_ note: String, width: CGFloat, maxHeight: CGFloat) -> String {
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: bodyFont,
-            .paragraphStyle: paragraphStyle
-        ]
-        let storage = NSTextStorage(string: note, attributes: attributes)
+    /// 截的是带样式的属性串，粗体 / 代码 / 列表缩进都跟着保留。
+    private static func fitting(_ attributed: NSAttributedString, width: CGFloat, maxHeight: CGFloat) -> NSAttributedString {
+        let storage = NSTextStorage(attributedString: attributed)
         let manager = NSLayoutManager()
         storage.addLayoutManager(manager)
         let container = NSTextContainer(size: CGSize(width: max(width, 24), height: .greatestFiniteMagnitude))
@@ -205,17 +238,34 @@ enum ContentCardLayout {
 
         let glyphRange = NSRange(location: 0, length: max(lastGlyph, 1))
         let charRange = manager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
-        let ns = note as NSString
-        var cut = min(charRange.location + charRange.length, ns.length)
+        let source = attributed.string as NSString
+        var cut = min(charRange.location + charRange.length, source.length)
+
         while cut > 0 {
-            let head = ns.substring(to: cut)
+            let head = source.substring(to: cut)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .trimmingCharacters(in: CharacterSet(charactersIn: "，,。.、；;：:"))
-            let candidate = head + "…"
+            let headLength = (head as NSString).length
+            let candidate = NSMutableAttributedString(
+                attributedString: attributed.attributedSubstring(from: NSRange(location: 0, length: headLength))
+            )
+            let attributes: [NSAttributedString.Key: Any]
+            if headLength > 0 {
+                attributes = candidate.attributes(at: headLength - 1, effectiveRange: nil)
+            } else {
+                attributes = attributed.length > 0
+                    ? attributed.attributes(at: 0, effectiveRange: nil)
+                    : [:]
+            }
+            candidate.append(NSAttributedString(string: "…", attributes: attributes))
             if measure(candidate, width: width) <= maxHeight { return candidate }
-            cut = max(cut - 1, 0)
+            // 一次退一个完整字符，避免截断代理对后下标越界
+            let previous = source.rangeOfComposedCharacterSequence(at: max(cut - 1, 0))
+            cut = min(cut - 1, previous.location)
         }
-        return "…"
+
+        let attributes = attributed.length > 0 ? attributed.attributes(at: 0, effectiveRange: nil) : [:]
+        return NSAttributedString(string: "…", attributes: attributes)
     }
 
     // MARK: - 排布

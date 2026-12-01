@@ -135,6 +135,15 @@ All screenshots and GIFs are from **0.7.4** (sample data), captured on a real ma
 - A node with children gets a **summary card**: a brace leaves the card and wraps the entire block of children — “this is the summary of that group”
 - Placement follows the layout: beside branches in the mind map; below the block with a horizontal brace in org chart, tree and timeline; the brace map matches the free-form layout
 - Colours are mixed only from the current theme and adapt to light and dark; a summary card is slightly denser than a note card
+- Notes support **simple Markdown** — headings, bold / italic / strikethrough, highlights (`==text==` is yellow; `=={red}text==` picks one of 8 colours), inline and fenced code, ordered / unordered / task lists, quotes, rules and links — and cards render the formatting, keeping list indents and code backgrounds
+- The note field renders Markdown live, Obsidian-style: the line under the cursor shows its Markdown source while other lines hide syntax markers and show bold, highlights and headings; move the cursor away and that line renders again
+- A Markdown toolbar sits above the note field: bold, italic, strikethrough, highlight (8 colours), inline code, link, heading, bullet / numbered list, quote, code block and clear formatting. Actions follow the text selection and handle multi-line selections line by line; the toolbar wraps to the panel width with every row starting at the left
+- The note field is 200 pt tall, so the toolbar and seven or eight lines stay visible together
+- The info icon beside the “Note” header opens a Markdown syntax popover instead of using space below the field
+- Selecting a note card shows a selection outline; the floating toolbar above the card has been removed
+- Card headers name the owning node, e.g. “Reading · Note” or “Summary · Summary”
+- The expand icon beside the “Note” header opens an 820×620 window that is directly editable, renders Markdown live and saves automatically; long notes scroll
+- Tall note cards reserve their height in the layout, so neighbouring nodes are pushed apart instead of being crowded and the connector stays horizontal
 - Double-click a card to open the inspector and focus the note; cards take part in ⌘F highlighting; PNG / PDF exports include them
 
 ### Layouts & themes

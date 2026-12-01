@@ -1,10 +1,30 @@
 import SwiftUI
 
+/// 备注编辑器是 SwiftUI TextEditor，这里只弱持有它底层的 NSTextView，
+/// 工具栏要读选区、改文字时用。
+private final class WeakNoteTextView {
+    weak var view: NSTextView?
+}
+
+private struct NoteToolbarWidthPreference: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 struct InspectorView: View {
     @Bindable var editor: MapEditor
     var onShowHistory: () -> Void = {}
 
     @State private var showLayoutPicker = false
+    @State private var showLinkEditor = false
+    @State private var linkText = ""
+    @State private var noteTextView = WeakNoteTextView()
+    @State private var noteToolbarWidth: CGFloat = 0
+    @State private var noteFocusToken = 0
+    @State private var expandedNote: ExpandedNoteTarget?
+    @State private var showNoteHelp = false
     @FocusState private var noteFieldFocused: Bool
     @State private var snapshotFeedback: String?
     @State private var snapshotFeedbackIcon = "checkmark.circle.fill"
@@ -55,13 +75,20 @@ struct InspectorView: View {
             }
         }
         .animation(.easeOut(duration: 0.18), value: snapshotFeedback)
+        .sheet(item: $expandedNote) { target in
+            NoteExpandedView(editor: editor, nodeID: target.id)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .mindscapeEditNote)) { note in
             guard let id = note.userInfo?["nodeID"] as? UUID,
                   editor.selection == [id] else { return }
             // 等属性面板切换到该节点后再聚焦，否则焦点会落在旧视图上
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-                noteFieldFocused = true
+                noteFocusToken += 1
             }
+        }
+        .onChange(of: noteFieldFocused) { _, focused in
+            guard focused, let textView = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
+            noteTextView.view = textView
         }
         .onDisappear {
             snapshotFeedbackTask?.cancel()
@@ -99,16 +126,62 @@ struct InspectorView: View {
             }
 
             VStack(alignment: .leading, spacing: 7) {
-                sectionLabel("备注")
-                TextEditor(text: Binding(
-                    get: { editor.map.node(node.id)?.note ?? "" },
-                    set: { editor.setNote($0, for: node.id) }
-                ))
-                .font(.system(size: 12.5))
-                .scrollContentBackground(.hidden)
-                .frame(height: 82)
+                HStack(spacing: 6) {
+                    sectionLabel("备注")
+                    Spacer(minLength: 8)
+                    Button {
+                        showNoteHelp.toggle()
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(String(localized: "Markdown 语法提示"))
+                    .accessibilityLabel(Text(String(localized: "Markdown 语法提示")))
+                    .popover(isPresented: $showNoteHelp, arrowEdge: .bottom) {
+                        NoteSyntaxHelpView()
+                    }
+                    Button {
+                        expandedNote = ExpandedNoteTarget(id: node.id)
+                    } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(String(localized: "放大查看备注"))
+                    .accessibilityLabel(Text(String(localized: "放大查看备注")))
+                }
+                MarkdownInspectorToolbar(
+                    onAction: applyNoteMarkdown,
+                    onLink: openLinkEditor,
+                    width: noteToolbarWidth > 0 ? noteToolbarWidth : nil
+                )
+                .popover(isPresented: $showLinkEditor, arrowEdge: .bottom) {
+                    linkEditorPopover
+                }
+
+                LiveMarkdownEditor(
+                    text: Binding(
+                        get: { editor.map.node(node.id)?.note ?? "" },
+                        set: { editor.setNote($0, for: node.id) }
+                    ),
+                    focusToken: noteFocusToken,
+                    onFocus: { textView in
+                        noteTextView.view = textView
+                        noteFieldFocused = true
+                    },
+                    onFocusChange: { focused in
+                        noteFieldFocused = focused
+                    }
+                )
+                .frame(height: 200)
                 .padding(6)
-                .focused($noteFieldFocused)
                 .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                 HStack(spacing: 8) {
@@ -130,6 +203,16 @@ struct InspectorView: View {
                     .disabled(editor.map.node(node.id)?.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
                 }
                 .padding(.top, 2)
+            }
+            .background(
+                GeometryReader { proxy in
+                    Color.clear.preference(key: NoteToolbarWidthPreference.self, value: proxy.size.width)
+                }
+            )
+            .onPreferenceChange(NoteToolbarWidthPreference.self) { width in
+                if abs(width - noteToolbarWidth) > 0.5 {
+                    noteToolbarWidth = width
+                }
             }
 
             IconPickerView(editor: editor, node: node)
@@ -384,6 +467,94 @@ struct InspectorView: View {
                 }
             }
         }
+    }
+
+    // MARK: - Markdown toolbar
+
+    private func activeNoteTextView() -> NSTextView? {
+        if let view = noteTextView.view, view.window != nil {
+            return view
+        }
+        guard noteFieldFocused,
+              let view = NSApp.keyWindow?.firstResponder as? NSTextView else { return nil }
+        noteTextView.view = view
+        return view
+    }
+
+    private func applyNoteMarkdown(_ action: MarkdownAction) {
+        guard let node = selectedNode, let textView = activeNoteTextView() else { return }
+        let edit = MarkdownFormatting.apply(action, to: textView.string, selection: textView.selectedRange())
+        applyNoteEdit(edit, to: textView, nodeID: node.id)
+    }
+
+    private func applyNoteEdit(_ edit: MarkdownEdit, to textView: NSTextView, nodeID: UUID) {
+        if textView.string != edit.text {
+            let font = textView.font ?? NSFont.systemFont(ofSize: 12.5)
+            let color = textView.textColor ?? NSColor.labelColor
+            textView.string = edit.text
+            textView.font = font
+            textView.textColor = color
+            textView.textStorage?.addAttributes(
+                [.font: font, .foregroundColor: color],
+                range: NSRange(location: 0, length: (edit.text as NSString).length)
+            )
+            editor.setNote(edit.text, for: nodeID)
+        }
+        textView.setSelectedRange(edit.selection)
+        textView.window?.makeFirstResponder(textView)
+        noteFieldFocused = true
+        noteTextView.view = textView
+    }
+
+    private func openLinkEditor() {
+        guard let textView = activeNoteTextView() else { return }
+        noteTextView.view = textView
+        linkText = ""
+        showLinkEditor = true
+    }
+
+    private var normalizedLink: URL? {
+        let trimmed = linkText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let url = URL(string: trimmed), let scheme = url.scheme, !scheme.isEmpty {
+            if (scheme == "http" || scheme == "https") && url.host == nil { return nil }
+            return url
+        }
+        return URL(string: "https://\(trimmed)")
+    }
+
+    private func commitLink() {
+        guard let url = normalizedLink,
+              let node = selectedNode,
+              let textView = noteTextView.view else {
+            showLinkEditor = false
+            return
+        }
+        let edit = MarkdownFormatting.apply(.link(url), to: textView.string, selection: textView.selectedRange())
+        applyNoteEdit(edit, to: textView, nodeID: node.id)
+        showLinkEditor = false
+        DispatchQueue.main.async {
+            textView.window?.makeFirstResponder(textView)
+        }
+    }
+
+    private var linkEditorPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("插入链接")
+                .font(.system(size: 12, weight: .semibold))
+            TextField("https://example.com", text: $linkText)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 240)
+                .onSubmit { commitLink() }
+            HStack {
+                Spacer()
+                Button("取消") { showLinkEditor = false }
+                Button("插入") { commitLink() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(normalizedLink == nil)
+            }
+        }
+        .padding(12)
     }
 
     private func showSnapshotFeedback(_ message: String, success: Bool) {

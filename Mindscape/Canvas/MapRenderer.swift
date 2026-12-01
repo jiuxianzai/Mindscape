@@ -28,6 +28,8 @@ struct RenderSelection {
     var contentCards: [ContentCard] = []
     var cardFrames: [UUID: CGRect] = [:]
     var cardAlphas: [UUID: CGFloat] = [:]
+    /// 画布上选中的备注卡片（单节点选中且卡片可见）
+    var selectedCardID: UUID?
 }
 
 enum MapRenderer {
@@ -268,18 +270,45 @@ enum MapRenderer {
             path.stroke()
         }
 
-        // 标签：一个小圆点 + 备注 / 总结
-        let tag = card.isSummary ? String(localized: "总结") : String(localized: "备注")
+        if selection.selectedCardID == card.nodeID {
+            theme.accent.withAlphaComponent(0.95).setStroke()
+            path.lineWidth = 2
+            path.stroke()
+        }
+
+        // 标签：小圆点 +「节点名 · 备注 / 总结」，一眼能看出这张卡属于哪个节点
+        let nodeTitle = (map.node(card.nodeID)?.text ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = nodeTitle.isEmpty ? String(localized: "未命名") : nodeTitle
+        let kind = card.isSummary ? String(localized: "总结") : String(localized: "备注")
         let dotRect = CGRect(x: rect.minX + ContentCardLayout.textInsetX, y: rect.minY + ContentCardLayout.topInset + 3.5, width: 5, height: 5)
         theme.accent.withAlphaComponent(0.9).setFill()
         NSBezierPath(ovalIn: dotRect).fill()
 
-        let tagAttributes: [NSAttributedString.Key: Any] = [
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        paragraph.alignment = .left
+        let label = NSMutableAttributedString()
+        label.append(NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 9, weight: .semibold),
+            .foregroundColor: theme.contentCardText,
+            .paragraphStyle: paragraph
+        ]))
+        label.append(NSAttributedString(string: " · " + kind, attributes: [
             .font: NSFont.systemFont(ofSize: 9, weight: .medium),
             .foregroundColor: theme.contentCardTagText,
-            .kern: 0.8
-        ]
-        (tag as NSString).draw(at: CGPoint(x: dotRect.maxX + 5, y: rect.minY + ContentCardLayout.topInset), withAttributes: tagAttributes)
+            .paragraphStyle: paragraph,
+            .kern: 0.3
+        ]))
+        let labelOriginX = dotRect.maxX + 5
+        let labelRect = CGRect(
+            x: labelOriginX,
+            y: rect.minY + ContentCardLayout.topInset - 1,
+            width: max(rect.maxX - ContentCardLayout.textInsetX - labelOriginX, 10),
+            height: ContentCardLayout.tagHeight + 2
+        )
+        label.draw(with: labelRect, options: [.usesLineFragmentOrigin, .usesFontLeading])
+
 
         guard let note = map.node(card.nodeID)?.note else { return }
         let textRect = CGRect(
@@ -291,37 +320,10 @@ enum MapRenderer {
         drawCardText(note, in: textRect, theme: theme)
     }
 
-    private struct CardTextKey: Hashable {
-        let text: String
-        let color: String
-    }
-
-    private static var cardTextCache: [CardTextKey: NSAttributedString] = [:]
-
     private static func drawCardText(_ note: String, in rect: CGRect, theme: MapTheme) {
-        let display = ContentCardLayout.displayText(for: note, width: rect.width)
-        let key = CardTextKey(text: display, color: theme.contentCardText.hexString)
-        let string: NSAttributedString
-        if let cached = cardTextCache[key] {
-            string = cached
-        } else {
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.lineSpacing = ContentCardLayout.lineSpacing
-            paragraph.lineBreakMode = .byWordWrapping
-            string = NSAttributedString(
-                string: display,
-                attributes: [
-                    .font: ContentCardLayout.bodyFont,
-                    .paragraphStyle: paragraph,
-                    .foregroundColor: theme.contentCardText
-                ]
-            )
-            if cardTextCache.count > 300 {
-                cardTextCache.removeAll(keepingCapacity: true)
-            }
-            cardTextCache[key] = string
-        }
-        string.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading])
+        // 备注里的简单 Markdown 在这里渲染：字体、列表缩进、引用、代码块都带着走
+        let display = ContentCardLayout.themedText(for: note, width: rect.width, theme: theme)
+        display.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading])
     }
 
     // MARK: - Connectors
