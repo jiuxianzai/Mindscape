@@ -366,6 +366,13 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         return nil
     }
 
+
+    private var selectedCardID: UUID? {
+        guard let editor, editor.selection.count == 1, let id = editor.selection.first,
+              cardTargets[id] != nil else { return nil }
+        return id
+    }
+
     private func beginCollapseTransition(
         from oldLayout: LayoutResult,
         to newLayout: LayoutResult,
@@ -789,7 +796,8 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
                 alphaOverrides: alphaOverrides,
                 contentCards: Array(contentCards.values),
                 cardFrames: cardDisplayFrames,
-                cardAlphas: cardDisplayAlphas
+                cardAlphas: cardDisplayAlphas,
+                selectedCardID: selectedCardID
             ),
             visibleRect: visibleWorldRect.insetBy(dx: -120, dy: -120),
             in: context

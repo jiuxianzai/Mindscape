@@ -323,6 +323,31 @@ final class ContentCardLayoutTests: XCTestCase {
         XCTAssertGreaterThan(card.rect.minX, frame.maxX)
     }
 
+    func testTallCardsPushSiblingNodesApartWithoutBendingLeaders() {
+        let root = MindNode(text: "学习", order: 0)
+        var reading = MindNode(parentID: root.id, text: "阅读", order: 0, branchSide: .right)
+        reading.note = String(repeating: "123123123123123123123123", count: 12)
+        reading.showsContent = true
+        var course = MindNode(parentID: root.id, text: "课程", order: 1, branchSide: .right)
+        course.note = String(repeating: "XYZCZX", count: 40)
+        course.showsContent = true
+        var map = MindMap(nodes: [root, reading, course])
+        map.layout = .mindMap
+
+        let layout = LayoutEngine.layout(map)
+        let cards = ContentCardLayout.cards(for: map, layout: layout)
+        guard let readingFrame = layout.frames[reading.id],
+              let courseFrame = layout.frames[course.id],
+              let readingCard = cards[reading.id],
+              let courseCard = cards[course.id] else { return XCTFail("missing card or frame") }
+
+        XCTAssertLessThan(readingCard.rect.maxY + 8, courseCard.rect.minY, "上下两张卡片不能叠在一起")
+        XCTAssertEqual(readingCard.rect.midY, readingFrame.midY, accuracy: 0.5, "高卡片不该被上下挪")
+        XCTAssertEqual(courseCard.rect.midY, courseFrame.midY, accuracy: 0.5, "高卡片不该被上下挪")
+        XCTAssertEqual(readingCard.anchor.y, readingCard.attach.y, accuracy: 0.5, "引线应该是水平的")
+        XCTAssertEqual(courseCard.anchor.y, courseCard.attach.y, accuracy: 0.5, "引线应该是水平的")
+    }
+
     func testLongNoteIsTruncatedToMaxLines() {
         let long = String(repeating: "这是一段很长的备注，用来验证卡片最多八行。", count: 40)
         let layout = ContentCardLayout.textLayout(for: long, width: 200)

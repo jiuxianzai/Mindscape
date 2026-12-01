@@ -24,6 +24,9 @@ enum LayoutEngine {
     private static let orgLevelGap: CGFloat = 54
     /// 多个头部节点时，每棵树（岛）之间的垂直间距
     private static let islandGap: CGFloat = 84
+    /// 有内容卡片时，节点在纵向排布里至少要留出「卡片高度 + 这段间距」，
+    /// 相邻节点才会被推开，卡片不用再靠避让上下挪、引线也不会弯。
+    private static let cardReserveGap: CGFloat = 14
 
     static func layout(_ map: MindMap) -> LayoutResult {
         var result = LayoutResult()
@@ -83,12 +86,28 @@ enum LayoutEngine {
             sizes[node.id] = NodeMeasurer.size(for: node, level: level)
         }
 
+        // 左右排布的布局里，卡片在节点侧面；把卡片高度算进节点的纵向占位，
+        // 兄弟节点会自动让开，卡片保持在节点中线、引线保持水平。
+        var cardHeights: [UUID: CGFloat] = [:]
+        switch map.layout {
+        case .mindMap, .logicRight, .logicLeft, .braceMap:
+            for node in map.nodes where node.showsContent && node.parentID != nil {
+                let level = min(depths[node.id] ?? 0, 2)
+                if let height = ContentCardLayout.reservedHeight(for: node.note, level: level) {
+                    cardHeights[node.id] = height
+                }
+            }
+        case .free, .orgChart, .tree, .timeline:
+            break
+        }
+
         let context = Context(
             byID: byID,
             sizes: sizes,
             children: childrenMap,
             collapsed: Set(map.nodes.filter(\.collapsed).map(\.id)),
             mindMapMode: map.resolvedMindMapLayoutMode,
+            cardHeights: cardHeights,
             frames: [:]
         )
 
@@ -139,6 +158,7 @@ enum LayoutEngine {
                 children: base.children,
                 collapsed: base.collapsed,
                 mindMapMode: base.mindMapMode,
+                cardHeights: base.cardHeights,
                 frames: [:]
             )
             layoutIsland(rootID: root, style: style, &island)
@@ -173,6 +193,8 @@ enum LayoutEngine {
         let children: [UUID: [UUID]]
         let collapsed: Set<UUID>
         let mindMapMode: MindMapLayoutMode
+        /// 节点内容卡片需要额外占用的纵向高度（没有卡片的节点不在表里）
+        let cardHeights: [UUID: CGFloat]
         var frames: [UUID: CGRect]
 
         func size(_ id: UUID) -> CGSize { sizes[id] ?? CGSize(width: 100, height: 40) }
@@ -181,7 +203,9 @@ enum LayoutEngine {
     }
 
     private static func nodeHeight(_ id: UUID, _ ctx: inout Context) -> CGFloat {
-        ctx.size(id).height
+        let own = ctx.size(id).height
+        guard let card = ctx.cardHeights[id] else { return own }
+        return max(own, card + cardReserveGap)
     }
 
     private static func subtreeHeight(_ id: UUID, _ ctx: inout Context, depth: Int = 0) -> CGFloat {

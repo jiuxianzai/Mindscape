@@ -111,6 +111,7 @@ Content-Type: application/json
 ```
 
 - Use `""` for `icon` or `color` to clear them.
+- Notes support simple Markdown (headings, bold / italic / strikethrough, highlights, inline and fenced code, lists, quotes, links); when “Show Content” is on, the card renders the formatting. `==text==` highlights in yellow; `=={red}text==` picks another colour.
 - `PATCH /v1/maps/<map-id>` changes title, layout, theme, or folder.
 - `POST /v1/maps/<map-id>/nodes/<node-id>/move` moves a node; the gateway rejects cycles.
 

@@ -1,0 +1,500 @@
+import AppKit
+import SwiftUI
+
+/// 备注的实时 Markdown 编辑器：底层始终保存原始 Markdown，
+/// 光标所在的行走「源码模式」，其余行隐藏语法标记并按 Markdown 样式显示。
+struct LiveMarkdownEditor: NSViewRepresentable {
+    @Binding var text: String
+    var focusToken: Int
+    var onFocus: (NSTextView) -> Void
+    var onFocusChange: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        guard let textView = scroll.documentView as? NSTextView else { return scroll }
+
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+
+        textView.delegate = context.coordinator
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.drawsBackground = false
+        textView.textContainerInset = NSSize(width: 4, height: 4)
+        textView.font = LiveMarkdownStyler.bodyFont
+        textView.textColor = .labelColor
+        textView.typingAttributes = LiveMarkdownStyler.baseAttributes
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isHorizontallyResizable = false
+        textView.isVerticallyResizable = true
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.string = text
+
+        context.coordinator.textView = textView
+        context.coordinator.installOutsideClickMonitor()
+        context.coordinator.applyStyles(force: true)
+        return scroll
+    }
+
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
+        coordinator.removeOutsideClickMonitor()
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let textView = scroll.documentView as? NSTextView else { return }
+        context.coordinator.parent = self
+
+        // 编辑中文本视图才是唯一真相：SwiftUI 的 binding 可能还慢一拍，
+        // 这时用旧的 text 回写会把刚输入的内容抹掉。
+        let editing = textView.window?.firstResponder === textView
+        if !editing, textView.string != text {
+            let selection = textView.selectedRange()
+            textView.string = text
+            let length = (text as NSString).length
+            let location = min(selection.location, length)
+            let maxLength = max(0, length - location)
+            textView.setSelectedRange(NSRange(location: location, length: min(selection.length, maxLength)))
+            context.coordinator.forceNextStyle = true
+        }
+
+        if focusToken != context.coordinator.lastFocusToken {
+            context.coordinator.lastFocusToken = focusToken
+            DispatchQueue.main.async {
+                textView.window?.makeFirstResponder(textView)
+            }
+        }
+
+        context.coordinator.applyStyles(force: false)
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: LiveMarkdownEditor
+        weak var textView: NSTextView?
+        var lastFocusToken = 0
+        var forceNextStyle = false
+
+        private var isEditing = false
+        private var isStyling = false
+        private var lastStyleKey = ""
+        private var outsideClickMonitor: Any?
+        private var reportedFocus = false
+
+        init(_ parent: LiveMarkdownEditor) {
+            self.parent = parent
+        }
+
+        func textDidBeginEditing(_ notification: Notification) {
+            guard !isStyling else { return }
+            isEditing = true
+            reportedFocus = true
+            if let textView {
+                parent.onFocus(textView)
+            }
+            parent.onFocusChange(true)
+            applyStyles(force: true)
+        }
+
+        func textDidEndEditing(_ notification: Notification) {
+            guard !isStyling else { return }
+            if let textView {
+                parent.text = textView.string
+            }
+            isEditing = false
+            reportedFocus = false
+            parent.onFocusChange(false)
+            applyStyles(force: true)
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard !isStyling, let textView else { return }
+            parent.text = textView.string
+            applyStyles(force: true)
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            // setAttributedString / setSelectedRange 会再次触发 selection 回调，
+            // 不挡住会递归到栈溢出。
+            guard !isStyling else { return }
+            applyStyles(force: false)
+        }
+
+        func installOutsideClickMonitor() {
+            guard outsideClickMonitor == nil else { return }
+            outsideClickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                guard let self, let textView = self.textView,
+                      let window = textView.window, event.window === window else { return event }
+                let point = textView.convert(event.locationInWindow, from: nil)
+                if !textView.bounds.contains(point) {
+                    self.isEditing = false
+                    self.applyStyles(force: true)
+                }
+                return event
+            }
+        }
+
+        func removeOutsideClickMonitor() {
+            if let outsideClickMonitor {
+                NSEvent.removeMonitor(outsideClickMonitor)
+                self.outsideClickMonitor = nil
+            }
+        }
+
+        deinit {
+            removeOutsideClickMonitor()
+        }
+
+        func applyStyles(force: Bool) {
+            guard let textView else { return }
+
+            // 只认实际的 first responder：点画布 / 其它输入框后，即使没收到
+            // textDidEndEditing，下一次布局也会把所有行恢复成渲染态。
+            let editing = textView.window?.firstResponder === textView
+            if editing, !reportedFocus {
+                reportedFocus = true
+                parent.onFocus(textView)
+                parent.onFocusChange(true)
+            } else if !editing, reportedFocus {
+                reportedFocus = false
+                parent.onFocusChange(false)
+            }
+
+            let active = editing ? activeLineRanges(in: textView) : []
+            let key = styleKey(active, editing: editing, textView: textView)
+            guard force || forceNextStyle || key != lastStyleKey else { return }
+            forceNextStyle = false
+            lastStyleKey = key
+
+            isStyling = true
+            let selection = textView.selectedRange()
+            let styled = LiveMarkdownStyler.attributedString(
+                textView.string,
+                activeRanges: active,
+                isDark: isDarkAppearance(for: textView)
+            )
+            textView.textStorage?.setAttributedString(styled)
+            let length = (textView.string as NSString).length
+            let location = min(selection.location, length)
+            let maxLength = max(0, length - location)
+            textView.setSelectedRange(NSRange(location: location, length: min(selection.length, maxLength)))
+            textView.typingAttributes = LiveMarkdownStyler.baseAttributes
+            isStyling = false
+        }
+
+        private func activeLineRanges(in textView: NSTextView) -> [NSRange] {
+            let ns = textView.string as NSString
+            let selection = textView.selectedRange()
+            let start = min(selection.location, ns.length)
+
+            if selection.length == 0 {
+                return [ns.lineRange(for: NSRange(location: start, length: 0))]
+            }
+
+            let end = min(NSMaxRange(selection), ns.length)
+            var ranges: [NSRange] = []
+            var cursor = start
+            while cursor <= end {
+                let line = ns.lineRange(for: NSRange(location: min(cursor, ns.length), length: 0))
+                ranges.append(line)
+                let next = NSMaxRange(line)
+                if next >= end || next <= cursor { break }
+                cursor = next
+            }
+            return ranges.isEmpty ? [ns.lineRange(for: NSRange(location: start, length: 0))] : ranges
+        }
+
+        private func styleKey(_ active: [NSRange], editing: Bool, textView: NSTextView) -> String {
+            let ranges = active.map { "\($0.location)-\($0.length)" }.joined(separator: ",")
+            return "\(editing)-\(ranges)-\(textView.string.hashValue)"
+        }
+
+        private func isDarkAppearance(for textView: NSTextView) -> Bool {
+            textView.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        }
+    }
+}
+
+enum LiveMarkdownStyler {
+    static let bodySize: CGFloat = 12.5
+    static let bodyFont = NSFont.systemFont(ofSize: bodySize)
+    static let codeFont = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+    static let hiddenFont = NSFont.systemFont(ofSize: 0.1)
+    static let accent = NSColor(hex: "#C26A4A")
+
+    static var baseAttributes: [NSAttributedString.Key: Any] {
+        [
+            .font: bodyFont,
+            .foregroundColor: NSColor.labelColor
+        ]
+    }
+
+    private static let headingRegex = try! NSRegularExpression(pattern: "^(#{1,6})(\\s+)")
+    private static let quoteRegex = try! NSRegularExpression(pattern: "^(>\\s?)")
+    private static let taskRegex = try! NSRegularExpression(pattern: "^(\\s*[-*+]\\s+\\[[ xX]\\])\\s+")
+    private static let bulletRegex = try! NSRegularExpression(pattern: "^(\\s*[-*+])\\s+")
+    private static let orderedRegex = try! NSRegularExpression(pattern: "^(\\s*\\d+[.)])\\s+")
+    private static let ruleRegex = try! NSRegularExpression(pattern: "^\\s*([-*_])(?:\\s*\\1){2,}\\s*$")
+
+    private static let codeRegex = try! NSRegularExpression(pattern: "(?<!`)" + "`([^`\\n]+)`" + "(?!`)")
+    private static let highlightRegex = try! NSRegularExpression(pattern: "==(?:\\{([^}\\n]+)\\})?([^=\\n]+)==")
+    private static let linkRegex = try! NSRegularExpression(pattern: "\\[([^\\]\\n]+)\\]\\(([^)\\n]+)\\)")
+    private static let boldRegex = try! NSRegularExpression(pattern: "(?<!\\*)\\*\\*([^*\\n]+)\\*\\*(?!\\*)")
+    private static let strikeRegex = try! NSRegularExpression(pattern: "~~([^~\\n]+)~~")
+    private static let italicRegex = try! NSRegularExpression(pattern: "(?<!\\*)\\*([^*\\n]+)\\*(?!\\*)")
+
+    static func attributedString(_ text: String, activeRanges: [NSRange], isDark: Bool) -> NSAttributedString {
+        let ns = text as NSString
+        let result = NSMutableAttributedString(string: text, attributes: baseAttributes)
+        guard ns.length > 0 else { return result }
+
+        let full = NSRange(location: 0, length: ns.length)
+        result.addAttribute(.paragraphStyle, value: baseParagraph(), range: full)
+
+        var inFence = false
+        var cursor = 0
+        while cursor < ns.length {
+            let lineRange = ns.lineRange(for: NSRange(location: cursor, length: 0))
+            let rawLine = ns.substring(with: lineRange)
+            let lineText = rawLine.trimmingCharacters(in: .newlines)
+            let active = activeRanges.contains { NSIntersectionRange($0, lineRange).length > 0 }
+            let trimmed = lineText.trimmingCharacters(in: .whitespaces)
+            let fence = trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~")
+
+            if active {
+                styleSourceLine(lineRange, in: result)
+                if fence { inFence.toggle() }
+            } else if inFence {
+                if fence {
+                    hide(lineRange, in: result)
+                    inFence.toggle()
+                } else {
+                    styleCodeLine(lineRange, in: result)
+                }
+            } else if fence {
+                hide(lineRange, in: result)
+                inFence.toggle()
+            } else {
+                styleRenderedLine(lineRange, lineText: lineText, in: result, isDark: isDark)
+            }
+
+            let next = NSMaxRange(lineRange)
+            if next <= cursor { break }
+            cursor = next
+        }
+        return result
+    }
+
+    private static func styleRenderedLine(
+        _ lineRange: NSRange,
+        lineText: String,
+        in result: NSMutableAttributedString,
+        isDark: Bool
+    ) {
+        let nsLine = lineText as NSString
+        let length = nsLine.length
+        guard length > 0 else { return }
+
+        let fullLine = NSRange(location: lineRange.location, length: length)
+        var contentStart = 0
+        let paragraph = baseParagraph()
+
+        if let match = headingRegex.firstMatch(in: lineText, range: NSRange(location: 0, length: length)) {
+            let hashes = match.range(at: 1)
+            let spaces = match.range(at: 2)
+            hide(NSRange(location: fullLine.location + hashes.location, length: hashes.length), in: result)
+            hide(NSRange(location: fullLine.location + spaces.location, length: spaces.length), in: result)
+            contentStart = match.range.length
+            let level = hashes.length
+            let size: CGFloat = [18, 16, 14, 13, 12.5, 12][max(0, min(level - 1, 5))]
+            let font = NSFont.systemFont(ofSize: size, weight: .semibold)
+            let content = NSRange(location: fullLine.location + contentStart, length: max(0, length - contentStart))
+            result.addAttribute(.font, value: font, range: content)
+            paragraph.paragraphSpacingBefore = 6
+            paragraph.paragraphSpacing = 2
+        } else if let match = quoteRegex.firstMatch(in: lineText, range: NSRange(location: 0, length: length)) {
+            hide(NSRange(location: fullLine.location, length: match.range.length), in: result)
+            contentStart = match.range.length
+            paragraph.headIndent = 10
+            paragraph.firstLineHeadIndent = 10
+            let content = NSRange(location: fullLine.location + contentStart, length: max(0, length - contentStart))
+            result.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: content)
+        } else if let match = taskRegex.firstMatch(in: lineText, range: NSRange(location: 0, length: length)) {
+            let marker = match.range(at: 1)
+            result.addAttribute(
+                .foregroundColor,
+                value: NSColor.secondaryLabelColor,
+                range: NSRange(location: fullLine.location + marker.location, length: marker.length)
+            )
+            contentStart = match.range.length
+        } else if let match = bulletRegex.firstMatch(in: lineText, range: NSRange(location: 0, length: length)) {
+            let marker = match.range(at: 1)
+            result.addAttribute(
+                .foregroundColor,
+                value: NSColor.secondaryLabelColor,
+                range: NSRange(location: fullLine.location + marker.location, length: marker.length)
+            )
+            contentStart = match.range.length
+        } else if let match = orderedRegex.firstMatch(in: lineText, range: NSRange(location: 0, length: length)) {
+            let marker = match.range(at: 1)
+            result.addAttribute(
+                .foregroundColor,
+                value: NSColor.secondaryLabelColor,
+                range: NSRange(location: fullLine.location + marker.location, length: marker.length)
+            )
+            contentStart = match.range.length
+        } else if ruleRegex.firstMatch(in: lineText, range: NSRange(location: 0, length: length)) != nil {
+            hide(fullLine, in: result)
+            return
+        }
+
+        result.addAttribute(.paragraphStyle, value: paragraph, range: fullLine)
+
+        let contentRange = NSRange(location: fullLine.location + contentStart, length: max(0, length - contentStart))
+        guard contentRange.length > 0 else { return }
+        applyInline(to: contentRange, in: result, isDark: isDark)
+    }
+
+    private static func applyInline(to range: NSRange, in result: NSMutableAttributedString, isDark: Bool) {
+        let ns = result.string as NSString
+        var protected: [NSRange] = []
+
+        for match in codeRegex.matches(in: result.string, range: range) {
+            let content = match.range(at: 1)
+            guard content.location != NSNotFound else { continue }
+            hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
+            let suffixStart = NSMaxRange(content)
+            hide(NSRange(location: suffixStart, length: NSMaxRange(match.range) - suffixStart), in: result)
+            result.addAttributes(
+                [
+                    .font: codeFont,
+                    .foregroundColor: NSColor.labelColor,
+                    .backgroundColor: NSColor.labelColor.withAlphaComponent(0.07)
+                ],
+                range: content
+            )
+            protected.append(content)
+        }
+
+        for match in highlightRegex.matches(in: result.string, range: range) {
+            guard !intersects(match.range, protected) else { continue }
+            let content = match.range(at: 2)
+            guard content.location != NSNotFound, content.length > 0 else { continue }
+            let colorName = match.range(at: 1).location != NSNotFound
+                ? ns.substring(with: match.range(at: 1))
+                : nil
+            let color = colorName.flatMap { NoteMarkdown.HighlightColor.named($0) } ?? .yellow
+            hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
+            let suffixStart = NSMaxRange(content)
+            hide(NSRange(location: suffixStart, length: NSMaxRange(match.range) - suffixStart), in: result)
+            result.addAttributes(
+                [
+                    .backgroundColor: color.fill(isDark: isDark),
+                    .foregroundColor: NSColor.labelColor
+                ],
+                range: content
+            )
+        }
+
+        for match in linkRegex.matches(in: result.string, range: range) {
+            guard !intersects(match.range, protected) else { continue }
+            let label = match.range(at: 1)
+            guard label.location != NSNotFound, label.length > 0 else { continue }
+            hide(NSRange(location: match.range.location, length: label.location - match.range.location), in: result)
+            let suffixStart = NSMaxRange(label)
+            hide(NSRange(location: suffixStart, length: NSMaxRange(match.range) - suffixStart), in: result)
+            result.addAttributes(
+                [
+                    .foregroundColor: accent,
+                    .underlineStyle: NSUnderlineStyle.single.rawValue
+                ],
+                range: label
+            )
+        }
+
+        for match in boldRegex.matches(in: result.string, range: range) {
+            guard !intersects(match.range, protected) else { continue }
+            let content = match.range(at: 1)
+            guard content.location != NSNotFound, content.length > 0 else { continue }
+            hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
+            let suffixStart = NSMaxRange(content)
+            hide(NSRange(location: suffixStart, length: NSMaxRange(match.range) - suffixStart), in: result)
+            applyTrait(.boldFontMask, to: content, in: result)
+        }
+
+        for match in strikeRegex.matches(in: result.string, range: range) {
+            guard !intersects(match.range, protected) else { continue }
+            let content = match.range(at: 1)
+            guard content.location != NSNotFound, content.length > 0 else { continue }
+            hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
+            let suffixStart = NSMaxRange(content)
+            hide(NSRange(location: suffixStart, length: NSMaxRange(match.range) - suffixStart), in: result)
+            result.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: content)
+        }
+
+        for match in italicRegex.matches(in: result.string, range: range) {
+            guard !intersects(match.range, protected) else { continue }
+            let content = match.range(at: 1)
+            guard content.location != NSNotFound, content.length > 0 else { continue }
+            hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
+            let suffixStart = NSMaxRange(content)
+            hide(NSRange(location: suffixStart, length: NSMaxRange(match.range) - suffixStart), in: result)
+            applyTrait(.italicFontMask, to: content, in: result)
+        }
+    }
+
+    private static func applyTrait(_ trait: NSFontTraitMask, to range: NSRange, in result: NSMutableAttributedString) {
+        guard range.length > 0 else { return }
+        let current = result.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont ?? bodyFont
+        let font = NSFontManager.shared.convert(current, toHaveTrait: trait)
+        result.addAttribute(.font, value: font, range: range)
+    }
+
+    private static func styleSourceLine(_ lineRange: NSRange, in result: NSMutableAttributedString) {
+        result.addAttributes(baseAttributes, range: lineRange)
+        result.addAttribute(.paragraphStyle, value: baseParagraph(), range: lineRange)
+    }
+
+    private static func styleCodeLine(_ lineRange: NSRange, in result: NSMutableAttributedString) {
+        result.addAttributes(
+            [
+                .font: codeFont,
+                .foregroundColor: NSColor.labelColor,
+                .backgroundColor: NSColor.labelColor.withAlphaComponent(0.07)
+            ],
+            range: lineRange
+        )
+        let paragraph = baseParagraph()
+        paragraph.headIndent = 8
+        paragraph.firstLineHeadIndent = 8
+        result.addAttribute(.paragraphStyle, value: paragraph, range: lineRange)
+    }
+
+    private static func hide(_ range: NSRange, in result: NSMutableAttributedString) {
+        guard range.length > 0, NSMaxRange(range) <= result.length else { return }
+        result.addAttributes(
+            [
+                .font: hiddenFont,
+                .foregroundColor: NSColor.clear
+            ],
+            range: range
+        )
+    }
+
+    private static func baseParagraph() -> NSMutableParagraphStyle {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 3
+        return paragraph
+    }
+
+    private static func intersects(_ range: NSRange, _ ranges: [NSRange]) -> Bool {
+        ranges.contains { NSIntersectionRange(range, $0).length > 0 }
+    }
+}

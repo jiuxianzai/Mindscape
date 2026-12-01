@@ -154,6 +154,22 @@ struct MapTheme: Identifiable, Hashable {
         nodeText.withAlphaComponent(0.42)
     }
 
+    /// 备注里的 Markdown 在卡片上的取色。全部从主题内部推导：
+    /// 代码底色用文字色的低透明度版本，盖在备注卡和总结卡上都不会突兀。
+    var noteMarkdownPalette: NoteMarkdown.Palette {
+        NoteMarkdown.Palette(
+            isDark: isDark,
+            body: contentCardText,
+            secondary: nodeText.withAlphaComponent(isDark ? 0.62 : 0.58),
+            code: nodeText.withAlphaComponent(isDark ? 0.92 : 0.88),
+            codeBackground: nodeText.withAlphaComponent(isDark ? 0.16 : 0.07),
+            link: accent,
+            marker: accent.withAlphaComponent(0.85),
+            rule: nodeText.withAlphaComponent(isDark ? 0.25 : 0.16),
+            highlightText: nodeText
+        )
+    }
+
     private static func mix(_ a: NSColor, _ b: NSColor, fraction: CGFloat, lift: CGFloat = 0) -> NSColor {
         guard let lhs = a.usingColorSpace(.sRGB), let rhs = b.usingColorSpace(.sRGB) else { return a }
         let t = min(max(fraction, 0), 1)
