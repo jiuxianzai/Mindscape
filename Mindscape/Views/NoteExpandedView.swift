@@ -70,6 +70,8 @@ struct NoteExpandedView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .keyboardShortcut(.return, modifiers: [.command])
+            .help(String(localized: "⌘↩ 完成"))
 
             Button {
                 dismiss()
@@ -123,7 +125,7 @@ struct NoteExpandedView: View {
 
     private var footer: some View {
         HStack {
-            Text("Markdown 实时渲染 · 修改会自动保存")
+            Text("Markdown 实时渲染 · 修改会自动保存 · ⌘↩ 完成")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
             Spacer()

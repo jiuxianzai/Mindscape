@@ -720,3 +720,6 @@ Tutorial: jiuxianzai.github.io/Mindscape/#ai-agent";
 "光标所在行显示源码，其余行实时渲染" = "The cursor line shows Markdown source; other lines render live.";
 "Markdown 实时渲染 · 修改会自动保存" = "Markdown live preview · changes save automatically";
 "直接输入 Markdown，这里会实时渲染" = "Type Markdown here; it renders live.";
+
+"⌘↩ 完成" = "⌘↩ Done";
+"Markdown 实时渲染 · 修改会自动保存 · ⌘↩ 完成" = "Markdown live preview · changes save automatically · ⌘↩ Done";
