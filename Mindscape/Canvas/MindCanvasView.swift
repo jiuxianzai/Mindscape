@@ -59,6 +59,8 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
     private var ghostAlpha: CGFloat = 0
     private var alphaOverrides: [UUID: CGFloat] = [:]
     private var contentCards: [UUID: ContentCard] = [:]
+    private var cardScrollOffsets: [UUID: CGFloat] = [:]
+    private var hoveredCardID: UUID?
     private var cardTargets: [UUID: ContentCard] = [:]
     private var cardDisplayFrames: [UUID: CGRect] = [:]
     private var cardDisplayAlphas: [UUID: CGFloat] = [:]
@@ -68,6 +70,9 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
     private var drag: DragState?
     private var dragOffset: CGSize = .zero
     private var dropTargetID: UUID?
+    /// 上一次拖动事件算出的落点分带。松手时沿用它，
+    /// 这样「看到的虚线预览」和「实际发生的落点」永远是同一个判断。
+    private var dropZone: NodeDropZone?
     /// 拖动思维导图节点时，整棵被拖子树模拟出的落点虚线框（世界坐标）
     private(set) var dropPreviewFrames: [UUID: CGRect] = [:]
     private var dropPreviewSourceID: UUID?
@@ -96,7 +101,7 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
     private struct DropPreviewKey: Equatable {
         let source: UUID
         let target: UUID
-        let after: Bool
+        let zone: NodeDropZone
         let side: MindMapSide?
     }
 
@@ -281,6 +286,8 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
 
     private func resetContentCards() {
         contentCards = [:]
+        cardScrollOffsets = [:]
+        hoveredCardID = nil
         cardTargets = [:]
         cardDisplayFrames = [:]
         cardDisplayAlphas = [:]
@@ -354,6 +361,7 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
             cardTargets[element.key] != nil || (cardDisplayAlphas[element.key] ?? 0) > 0.01
         }
         contentCards = alive
+        cardScrollOffsets = cardScrollOffsets.filter { alive[$0.key] != nil }
         cardDisplayFrames = cardDisplayFrames.filter { alive[$0.key] != nil }
         cardDisplayAlphas = cardDisplayAlphas.filter { alive[$0.key] != nil }
     }
@@ -649,6 +657,7 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         for id in layout.drawOrder {
             guard let node = nodesByID[id], let frame = layout.frames[id] else { continue }
             let element = nodeAccessibilityElements[id] ?? makeAccessibilityElement(for: id)
+            element.setAccessibilityCustomActions(accessibilityActions(for: id))
             let children = layout.children[id]?.count ?? 0
             var label = NodeMeasurer.displayText(node)
             label += String(format: loc("，%lld 个子主题"), children)
@@ -671,7 +680,33 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         element.nodeID = id
         element.setAccessibilityParent(self)
         element.setAccessibilityRole(.button)
-        element.setAccessibilityCustomActions([
+        element.setAccessibilityCustomActions(accessibilityActions(for: id))
+        nodeAccessibilityElements[id] = element
+        return element
+    }
+
+    private func selectNodeForAccessibility(_ id: UUID) {
+        guard let editor, editor.map.node(id) != nil else { return }
+        editor.select(id)
+        needsDisplay = true
+        NSAccessibility.post(element: self, notification: .selectedChildrenChanged)
+    }
+
+    private func expandCardNote(_ id: UUID) {
+        guard let editor,
+              let note = editor.map.node(id)?.note,
+              !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        editor.select(id)
+        needsDisplay = true
+        NotificationCenter.default.post(
+            name: .mindscapeExpandNote,
+            object: nil,
+            userInfo: ["nodeID": id]
+        )
+    }
+
+    private func accessibilityActions(for id: UUID) -> [NSAccessibilityCustomAction] {
+        var actions: [NSAccessibilityCustomAction] = [
             NSAccessibilityCustomAction(name: loc("选中节点")) { [weak self] in
                 self?.selectNodeForAccessibility(id)
                 return true
@@ -682,16 +717,18 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
                 self.needsDisplay = true
                 return true
             }
-        ])
-        nodeAccessibilityElements[id] = element
-        return element
-    }
-
-    private func selectNodeForAccessibility(_ id: UUID) {
-        guard let editor, editor.map.node(id) != nil else { return }
-        editor.select(id)
-        needsDisplay = true
-        NSAccessibility.post(element: self, notification: .selectedChildrenChanged)
+        ]
+        if let note = editor?.map.node(id)?.note,
+           !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            actions.append(
+                NSAccessibilityCustomAction(name: loc("放大备注")) { [weak self] in
+                    guard let self else { return false }
+                    self.expandCardNote(id)
+                    return true
+                }
+            )
+        }
+        return actions
     }
 
     private func screenRect(for worldFrame: CGRect) -> NSRect {
@@ -797,7 +834,10 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
                 contentCards: Array(contentCards.values),
                 cardFrames: cardDisplayFrames,
                 cardAlphas: cardDisplayAlphas,
-                selectedCardID: selectedCardID
+                selectedCardID: selectedCardID,
+                cardScrollOffsets: cardScrollOffsets,
+                hoveredCardID: hoveredCardID,
+                showsCardActions: true
             ),
             visibleRect: visibleWorldRect.insetBy(dx: -120, dy: -120),
             in: context
@@ -1248,12 +1288,21 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
 
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        updateHoveredControl(at: viewToWorld(point))
+        let worldPoint = viewToWorld(point)
+        updateHoveredControl(at: worldPoint)
+
+        let cardID = contentCardNode(at: worldPoint)
+        if cardID != hoveredCardID {
+            hoveredCardID = cardID
+            needsDisplay = true
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
         setPointingCursor(false)
-        guard hoveredControlID != nil || hoveredConnectorParentID != nil || hoveredNodeID != nil else { return }
+        let hadCardHover = hoveredCardID != nil
+        hoveredCardID = nil
+        guard hadCardHover || hoveredControlID != nil || hoveredConnectorParentID != nil || hoveredNodeID != nil else { return }
         hoveredControlID = nil
         hoveredConnectorParentID = nil
         hoveredNodeID = nil
@@ -1285,6 +1334,18 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
 
         if isReadOnly {
             drag = .pan(startPoint: point, startCenter: camera.center)
+            return
+        }
+
+        if let editor,
+           let cardID = contentCardNode(at: worldPoint),
+           let note = editor.map.node(cardID)?.note,
+           !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let cardRect = cardDisplayFrames[cardID] ?? contentCards[cardID]?.rect,
+           ContentCardLayout.expandButtonRect(for: cardRect)
+               .insetBy(dx: -3, dy: -3)
+               .contains(worldPoint) {
+            expandCardNote(cardID)
             return
         }
 
@@ -1430,7 +1491,21 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
                     : hitTest(worldPoint: world, excluding: ids)
                 let validTarget = target.flatMap { canDrop(ids, on: $0) ? $0 : nil }
                 dropTargetID = validTarget
-                updateMindMapDropPreview(ids: ids, target: validTarget, world: world)
+                let zone = validTarget.flatMap { targetID -> NodeDropZone? in
+                    guard let frame = layoutResult?.frames[targetID] else { return nil }
+                    return NodeDropZone.resolve(
+                        in: frame,
+                        at: world,
+                        forceReorder: event.modifierFlags.contains(.option)
+                    )
+                }
+                dropZone = zone
+                updateMindMapDropPreview(
+                    ids: ids,
+                    target: validTarget,
+                    zone: zone,
+                    world: world
+                )
             }
             dragOffset = offset
             needsDisplay = true
@@ -1533,19 +1608,21 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         let point = convert(event.locationInWindow, from: nil)
         let world = viewToWorld(point)
         let targetFrame = layoutResult?.frames[target] ?? .zero
-        let relativeY = targetFrame.height > 0
-            ? (world.y - targetFrame.minY) / targetFrame.height
-            : 0.5
+        let forceReorder = event.modifierFlags.contains(.option)
+        // 沿用拖动过程中算出的落点分带：预览显示成什么，松手就落成什么。
+        // 只有拿不到缓存（例如中途没收到拖动事件）时才按松手位置重算。
+        let zone = dropZone
+            ?? NodeDropZone.resolve(in: targetFrame, at: world, forceReorder: forceReorder)
         var didChange = false
         var handledByMindMap = false
 
-        // 思维导图布局：普通拖动即可左右换边、上下换序，子树整体跟随。
+        // 思维导图布局：普通拖动即可左右换边、上下换序、挂成子节点，子树整体跟随。
         if editor.map.layout == .mindMap,
            let changed = performMindMapDrop(
                ids: ids,
                target: target,
                world: world,
-               relativeY: relativeY
+               zone: zone
            ) {
             didChange = changed
             handledByMindMap = true
@@ -1556,11 +1633,11 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         if !handledByMindMap {
             if ids.count == 1,
                let only = ids.first,
-               event.modifierFlags.contains(.option),
+               forceReorder,
                let sourceNode = editor.map.node(only),
                let targetNode = editor.map.node(target),
                sourceNode.parentID == targetNode.parentID {
-                editor.reorder(id: only, relativeTo: target, after: relativeY > 0.5)
+                editor.reorder(id: only, relativeTo: target, after: zone == .after)
                 didChange = true
             } else if editor.canMove(ids: ids, to: target) {
                 didChange = editor.move(ids: ids, to: target)
@@ -1609,7 +1686,8 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
     }
 
     /// 思维导图布局的落点语义：
-    /// - 拖到同级节点：重排兄弟顺序；一级分支同时采用目标所在侧
+    /// - 拖到同级节点的正中间：挂成它的子节点，整棵子树一起走
+    /// - 拖到同级节点的上沿 / 下沿（或按住 ⌥）：重排兄弟顺序；一级分支同时采用目标所在侧
     /// - 拖到根节点：一级分支只换边；更深节点提升为一级分支并落到指针所在侧
     /// - 拖到其它节点：沿用原来的迁移父子关系
     /// 返回 nil 表示这次拖拽不归思维导图规则处理（例如拖动头部节点）。
@@ -1617,7 +1695,7 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         ids: Set<UUID>,
         target: UUID,
         world: CGPoint,
-        relativeY: CGFloat
+        zone: NodeDropZone
     ) -> Bool? {
         guard let editor,
               ids.count == 1,
@@ -1646,6 +1724,12 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
             return false
         }
 
+        if zone == .into {
+            // 压在兄弟节点正中间：挂成它的子节点，而不是排到它前面 / 后面
+            guard editor.canMove(ids: [only], to: target) else { return false }
+            return editor.move(ids: [only], to: target)
+        }
+
         if parentID == targetNode.parentID {
             // 同级排序。一级分支跟随目标换到同一侧；更深节点沿用祖先分支的侧。
             let targetSide: MindMapSide? = {
@@ -1655,7 +1739,7 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
             editor.reorder(
                 id: only,
                 relativeTo: target,
-                after: relativeY > 0.5,
+                after: zone == .after,
                 branchSide: targetSide
             )
             return true
@@ -1668,10 +1752,16 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
     }
 
     /// 计算并缓存落点虚线框；目标 / 插入位置 / 左右侧不变时不重复跑布局。
-    private func updateMindMapDropPreview(ids: Set<UUID>, target: UUID?, world: CGPoint) {
+    private func updateMindMapDropPreview(
+        ids: Set<UUID>,
+        target: UUID?,
+        zone: NodeDropZone?,
+        world: CGPoint
+    ) {
         guard let editor,
               editor.map.layout == .mindMap,
               let target,
+              let zone,
               ids.count == 1,
               let sourceID = ids.first,
               let source = editor.map.node(sourceID),
@@ -1681,27 +1771,28 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
             return
         }
 
-        let after = world.y > targetFrame.midY
-        let side = mindMapPreviewSide(source: source, target: target, world: world)
-        let key = DropPreviewKey(source: sourceID, target: target, after: after, side: side)
+        let side = mindMapPreviewSide(source: source, target: target, world: world, zone: zone)
+        let key = DropPreviewKey(source: sourceID, target: target, zone: zone, side: side)
         guard key != dropPreviewKey else { return }
         dropPreviewKey = key
 
         if let preview = editor.previewMindMapDrop(
             sourceID: sourceID,
             targetID: target,
-            after: after,
+            zone: zone,
             side: side
         ) {
             var frames = preview.frames
             // 同级排序时，整棵预览子树按目标节点当前的位置贴到它的上方 / 下方，
             // 而不是按重排后的完整布局落位。否则目标节点本身会移动，
             // 视觉上会出现「不管拖上还是拖下，预览都在目标上方」的错觉。
-            if let targetNode = editor.map.node(target),
+            // 挂成子节点时不能贴：预览就该落在目标节点右侧的真实位置。
+            if zone != .into,
+               let targetNode = editor.map.node(target),
                source.parentID == targetNode.parentID,
                let bounds = previewBounds(frames) {
                 let gap: CGFloat = 16
-                let shift = after
+                let shift = zone == .after
                     ? targetFrame.maxY + gap - bounds.minY
                     : targetFrame.minY - gap - bounds.maxY
                 if abs(shift) > 0.5 {
@@ -1725,6 +1816,7 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
     }
 
     private func clearMindMapDropPreview() {
+        dropZone = nil
         dropPreviewKey = nil
         dropPreviewSourceID = nil
         dropPreviewParentID = nil
@@ -1732,13 +1824,20 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
     }
 
     /// 预览落点会在左还是右；nil 表示这次落点不改变左右侧。
-    private func mindMapPreviewSide(source: MindNode, target: UUID, world: CGPoint) -> MindMapSide? {
+    private func mindMapPreviewSide(
+        source: MindNode,
+        target: UUID,
+        world: CGPoint,
+        zone: NodeDropZone
+    ) -> MindMapSide? {
         guard let editor,
               editor.map.resolvedMindMapLayoutMode == .remember else { return nil }
         let roots = Set(editor.map.rootIDs)
         if roots.contains(target) {
             return mindMapDropSide(inRoot: target, at: world)
         }
+        // 挂成目标的子节点时不换边，左右侧由目标所在的分支决定
+        guard zone != .into else { return nil }
         guard let parentID = source.parentID,
               roots.contains(parentID),
               let targetNode = editor.map.node(target),
@@ -1773,6 +1872,7 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         drag = nil
         dragOffset = .zero
         dropTargetID = nil
+        dropZone = nil
         clearMindMapDropPreview()
         snapGuides = []
         stopDashTimer()
@@ -2306,6 +2406,35 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         userHasInteracted = true
         if editingID != nil { commitEditing() }
         let point = convert(event.locationInWindow, from: nil)
+
+        // 指针在溢出的备注卡片上时，滚轮先滚卡片；卡片不溢出才滚画布。
+        if !event.modifierFlags.contains(.command),
+           abs(event.scrollingDeltaY) > 0.01,
+           let cardID = contentCardNode(at: viewToWorld(point)),
+           let card = contentCards[cardID],
+           let note = editor?.map.node(cardID)?.note {
+            let contentHeight = ContentCardLayout.fullTextHeight(
+                for: note,
+                width: max(card.textWidth, 24),
+                theme: theme
+            )
+            let viewport = ContentCardLayout.textViewportHeight(for: card.rect)
+            let maxOffset = ContentCardLayout.textLayout(
+                for: note,
+                width: max(card.textWidth, 24)
+            ).truncated ? max(contentHeight - viewport, 0) : 0
+            if maxOffset > 8 {
+                let multiplier: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 12
+                let current = cardScrollOffsets[cardID] ?? 0
+                let next = min(max(current - event.scrollingDeltaY * multiplier, 0), maxOffset)
+                if abs(next - current) > 0.01 {
+                    cardScrollOffsets[cardID] = next
+                    needsDisplay = true
+                }
+                hoveredCardID = cardID
+                return
+            }
+        }
 
         if event.modifierFlags.contains(.command) {
             let sensitivity: CGFloat = event.hasPreciseScrollingDeltas ? 0.012 : 0.08
@@ -2868,6 +2997,11 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         }
         window?.makeFirstResponder(self)
         needsDisplay = true
+    }
+
+    /// 浮层关闭后把键盘焦点还给画布，否则空格 / 回车要等用户先点一下画布才恢复。
+    func restoreFocus() {
+        window?.makeFirstResponder(self)
     }
 
     func cancelEditing() {

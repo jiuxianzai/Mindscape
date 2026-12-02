@@ -1101,7 +1101,7 @@ final class MapEditor {
     func previewMindMapDrop(
         sourceID: UUID,
         targetID: UUID,
-        after: Bool,
+        zone: NodeDropZone,
         side: MindMapSide?
     ) -> MindMapDropPreview? {
         guard let source = map.node(sourceID),
@@ -1128,13 +1128,23 @@ final class MapEditor {
                     preview.nodes[targetIndex].collapsed = false
                 }
             }
-        } else if source.parentID == targetNode.parentID {
+        } else if zone == .into || source.parentID != targetNode.parentID {
+            // 压在兄弟节点正中间，或落到非兄弟节点上：都挂成目标节点的子节点
+            let order = (preview.children(of: targetID).map(\.order).max() ?? -1) + 1
+            preview.nodes[sourceIndex].parentID = targetID
+            preview.nodes[sourceIndex].order = order
+            preview.nodes[sourceIndex].branchSide = nil
+            if let targetIndex = preview.nodes.firstIndex(where: { $0.id == targetID }) {
+                preview.nodes[targetIndex].collapsed = false
+            }
+        } else {
+            // 兄弟节点 + 落在上 / 下缘：同级换序
             guard let parentID = source.parentID else { return nil }
             var siblings = preview.children(of: parentID).map(\.id)
             guard let sourceSiblingIndex = siblings.firstIndex(of: sourceID) else { return nil }
             siblings.remove(at: sourceSiblingIndex)
             guard let targetSiblingIndex = siblings.firstIndex(of: targetID) else { return nil }
-            siblings.insert(sourceID, at: after ? targetSiblingIndex + 1 : targetSiblingIndex)
+            siblings.insert(sourceID, at: zone == .after ? targetSiblingIndex + 1 : targetSiblingIndex)
             for (order, id) in siblings.enumerated() {
                 if let index = preview.nodes.firstIndex(where: { $0.id == id }) {
                     preview.nodes[index].order = order
@@ -1142,14 +1152,6 @@ final class MapEditor {
             }
             if remembering, let side, roots.contains(parentID) {
                 preview.nodes[sourceIndex].branchSide = side
-            }
-        } else {
-            let order = (preview.children(of: targetID).map(\.order).max() ?? -1) + 1
-            preview.nodes[sourceIndex].parentID = targetID
-            preview.nodes[sourceIndex].order = order
-            preview.nodes[sourceIndex].branchSide = nil
-            if let targetIndex = preview.nodes.firstIndex(where: { $0.id == targetID }) {
-                preview.nodes[targetIndex].collapsed = false
             }
         }
 

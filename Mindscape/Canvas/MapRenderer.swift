@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 
 struct RenderSelection {
     var ids: Set<UUID> = []
@@ -30,9 +31,53 @@ struct RenderSelection {
     var cardAlphas: [UUID: CGFloat] = [:]
     /// 画布上选中的备注卡片（单节点选中且卡片可见）
     var selectedCardID: UUID?
+    /// 卡片正文的滚动位置（世界坐标下按点数）
+    var cardScrollOffsets: [UUID: CGFloat] = [:]
+    /// 指针当前悬停的卡片；只有悬停或选中的卡片才画滚动条
+    var hoveredCardID: UUID?
+    /// 是否画卡片上的交互控件（放大按钮）。导出时关闭，避免把 UI 画进图片。
+    var showsCardActions = false
+}
+
+private final class QuoteLayoutCacheKey: Hashable {
+    let display: NSAttributedString
+    let width: CGFloat
+
+    init(display: NSAttributedString, width: CGFloat) {
+        self.display = display
+        self.width = width
+    }
+
+    static func == (lhs: QuoteLayoutCacheKey, rhs: QuoteLayoutCacheKey) -> Bool {
+        lhs.display === rhs.display && lhs.width == rhs.width
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(ObjectIdentifier(display))
+        hasher.combine(width)
+    }
+}
+
+private final class QuoteLayoutBundle {
+    let storage: NSTextStorage
+    let layout: NSLayoutManager
+    let container: NSTextContainer
+
+    init(display: NSAttributedString, width: CGFloat) {
+        storage = NSTextStorage(attributedString: display)
+        layout = NSLayoutManager()
+        container = NSTextContainer(
+            containerSize: CGSize(width: width, height: .greatestFiniteMagnitude)
+        )
+        container.lineFragmentPadding = 0
+        layout.addTextContainer(container)
+        storage.addLayoutManager(layout)
+    }
 }
 
 enum MapRenderer {
+    private static var quoteLayoutCache: [QuoteLayoutCacheKey: QuoteLayoutBundle] = [:]
+
     // MARK: - Background
 
     static func drawBackground(theme: MapTheme, in rect: CGRect) {
@@ -117,7 +162,16 @@ enum MapRenderer {
                     theme: theme
                 )
             }
-            drawCardBody(map: map, card: card, rect: rect, theme: theme, selection: selection)
+            drawCardBody(
+                map: map,
+                card: card,
+                rect: rect,
+                theme: theme,
+                selection: selection,
+                scrollOffset: selection.cardScrollOffsets[card.nodeID] ?? 0,
+                showScrollbar: selection.selectedCardID == card.nodeID
+                    || selection.hoveredCardID == card.nodeID
+            )
 
             context.restoreGState()
         }
@@ -244,7 +298,15 @@ enum MapRenderer {
         NSBezierPath(ovalIn: dotRect).fill()
     }
 
-    private static func drawCardBody(map: MindMap, card: ContentCard, rect: CGRect, theme: MapTheme, selection: RenderSelection) {
+    private static func drawCardBody(
+        map: MindMap,
+        card: ContentCard,
+        rect: CGRect,
+        theme: MapTheme,
+        selection: RenderSelection,
+        scrollOffset: CGFloat,
+        showScrollbar: Bool
+    ) {
         let radius = ContentCardLayout.cornerRadius
         let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
         let fill = card.isSummary ? theme.contentSummaryFill : theme.contentCardFill
@@ -281,6 +343,8 @@ enum MapRenderer {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let title = nodeTitle.isEmpty ? String(localized: "未命名") : nodeTitle
         let kind = card.isSummary ? String(localized: "总结") : String(localized: "备注")
+        let note = map.node(card.nodeID)?.note ?? ""
+        let hasNote = !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let dotRect = CGRect(x: rect.minX + ContentCardLayout.textInsetX, y: rect.minY + ContentCardLayout.topInset + 3.5, width: 5, height: 5)
         theme.accent.withAlphaComponent(0.9).setFill()
         NSBezierPath(ovalIn: dotRect).fill()
@@ -304,26 +368,261 @@ enum MapRenderer {
         let labelRect = CGRect(
             x: labelOriginX,
             y: rect.minY + ContentCardLayout.topInset - 1,
-            width: max(rect.maxX - ContentCardLayout.textInsetX - labelOriginX, 10),
+            width: max(
+                rect.maxX - ContentCardLayout.textInsetX - labelOriginX - (hasNote ? 20 : 0),
+                10
+            ),
             height: ContentCardLayout.tagHeight + 2
         )
         label.draw(with: labelRect, options: [.usesLineFragmentOrigin, .usesFontLeading])
 
+        if hasNote, selection.showsCardActions, selection.hoveredCardID == card.nodeID {
+            let buttonRect = ContentCardLayout.expandButtonRect(for: rect)
+            theme.contentCardText.withAlphaComponent(0.06).setFill()
+            NSBezierPath(
+                roundedRect: buttonRect,
+                xRadius: 4,
+                yRadius: 4
+            ).fill()
+            drawCardExpandGlyph(
+                in: buttonRect.insetBy(dx: 3, dy: 3),
+                color: theme.contentCardTagText
+            )
+        }
 
-        guard let note = map.node(card.nodeID)?.note else { return }
+        guard !note.isEmpty else { return }
         let textRect = CGRect(
             x: rect.minX + ContentCardLayout.textInsetX,
             y: rect.minY + ContentCardLayout.topInset + ContentCardLayout.tagHeight + ContentCardLayout.tagGap,
             width: max(rect.width - ContentCardLayout.textInsetX * 2, 24),
             height: max(rect.height - ContentCardLayout.topInset - ContentCardLayout.tagHeight - ContentCardLayout.tagGap - ContentCardLayout.bottomInset, 12)
         )
-        drawCardText(note, in: textRect, theme: theme)
+        drawCardText(
+            note,
+            in: textRect,
+            theme: theme,
+            scrollOffset: scrollOffset,
+            showScrollbar: showScrollbar
+        )
     }
 
-    private static func drawCardText(_ note: String, in rect: CGRect, theme: MapTheme) {
-        // 备注里的简单 Markdown 在这里渲染：字体、列表缩进、引用、代码块都带着走
-        let display = ContentCardLayout.themedText(for: note, width: rect.width, theme: theme)
-        display.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading])
+    private static func drawCardText(
+        _ note: String,
+        in rect: CGRect,
+        theme: MapTheme,
+        scrollOffset: CGFloat,
+        showScrollbar: Bool
+    ) {
+        // 卡片高度固定为最多 8 行的视口，正文完整排版后在视口里滚动。
+        let display = ContentCardLayout.fullThemedText(for: note, width: rect.width, theme: theme)
+        let truncated = ContentCardLayout.textLayout(for: note, width: rect.width).truncated
+        let contentHeight = ContentCardLayout.fullTextHeight(for: note, width: rect.width, theme: theme)
+        let maxOffset = truncated ? max(contentHeight - rect.height, 0) : 0
+        let offset = min(max(scrollOffset, 0), maxOffset)
+
+        drawQuoteBlocks(
+            in: rect,
+            display: display,
+            theme: theme,
+            scrollOffset: offset
+        )
+
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: rect).addClip()
+        display.draw(
+            with: CGRect(
+                x: rect.minX,
+                y: rect.minY - offset,
+                width: rect.width,
+                height: max(contentHeight, rect.height)
+            ),
+            options: [.usesLineFragmentOrigin, .usesFontLeading]
+        )
+        NSGraphicsContext.restoreGraphicsState()
+
+        // 卡片排版取整、引用缩进和行距会有几个点的误差，小于 18pt 不当作真正的溢出。
+        guard showScrollbar, maxOffset > 18 else { return }
+        let thumbHeight = max(18, rect.height * rect.height / max(contentHeight, 1))
+        let progress = maxOffset > 0 ? offset / maxOffset : 0
+        let thumbY = rect.minY + (rect.height - thumbHeight) * progress
+        theme.contentCardText.withAlphaComponent(0.28).setFill()
+        NSBezierPath(
+            roundedRect: CGRect(x: rect.maxX + 6, y: thumbY, width: 3, height: thumbHeight),
+            xRadius: 1.5,
+            yRadius: 1.5
+        ).fill()
+    }
+
+    /// 引用块：4pt 外边距、文字缩进 16pt，浅灰底 + 左侧 2.5pt 灰线。
+    /// 最后一行后面由段落间距留出 8pt 外边距，普通正文不会贴住引用。
+    private static func drawQuoteBlocks(
+        in rect: CGRect,
+        display: NSAttributedString,
+        theme: MapTheme,
+        scrollOffset: CGFloat
+    ) {
+        guard display.length > 0 else { return }
+
+        // 先只检查属性，没有引用段落就不创建布局管理器，避免每张普通卡片都多一次排版。
+        let fullRange = NSRange(location: 0, length: display.length)
+        var quoteRanges: [NSRange] = []
+        display.enumerateAttribute(NoteMarkdown.quoteAttribute, in: fullRange) { value, range, _ in
+            guard value as? Bool == true else { return }
+            quoteRanges.append(range)
+        }
+        guard !quoteRanges.isEmpty else { return }
+
+        let cacheKey = QuoteLayoutCacheKey(display: display, width: rect.width)
+        let bundle: QuoteLayoutBundle
+        if let cached = quoteLayoutCache[cacheKey] {
+            bundle = cached
+        } else {
+            bundle = QuoteLayoutBundle(display: display, width: rect.width)
+            if quoteLayoutCache.count > 256 {
+                quoteLayoutCache.removeAll(keepingCapacity: true)
+            }
+            quoteLayoutCache[cacheKey] = bundle
+        }
+        let layout = bundle.layout
+        let container = bundle.container
+        layout.ensureLayout(for: container)
+
+        var lineBoxes: [(top: CGFloat, bottom: CGFloat)] = []
+        for range in quoteRanges {
+            let glyphRange = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            guard glyphRange.length > 0 else { continue }
+            layout.enumerateLineFragments(forGlyphRange: glyphRange) { lineRect, _, _, lineGlyphRange, _ in
+                guard lineRect.height > 0, lineGlyphRange.length > 0 else { return }
+                var charRange = layout.characterRange(
+                    forGlyphRange: lineGlyphRange,
+                    actualGlyphRange: nil
+                )
+                let source = display.string as NSString
+                while charRange.length > 0 {
+                    let code = source.character(at: NSMaxRange(charRange) - 1)
+                    if code == 10 || code == 13 {
+                        charRange.length -= 1
+                    } else {
+                        break
+                    }
+                }
+                guard charRange.length > 0 else { return }
+
+                let charIndex = layout.characterIndexForGlyph(at: lineGlyphRange.location)
+                let font = display.attribute(.font, at: charIndex, effectiveRange: nil) as? NSFont
+                    ?? NSFont.systemFont(ofSize: 12)
+                let lineHeight = font.ascender - font.descender + font.leading
+                let leading = max(lineRect.height - lineHeight, 0)
+                let baseline = lineRect.minY + leading / 2 + font.ascender
+
+                // 字体 ascender/descender 会把 CJK 的引用块上下撑得不对称；
+                // 用 CTLine 的实际字形外接框，让上下 padding 都是 4pt。
+                let ctLine = CTLineCreateWithAttributedString(
+                    display.attributedSubstring(from: charRange)
+                )
+                let ink = CTLineGetBoundsWithOptions(ctLine, .useGlyphPathBounds)
+                if ink.height > 0 {
+                    lineBoxes.append((
+                        top: baseline - ink.maxY,
+                        bottom: baseline - ink.minY
+                    ))
+                } else {
+                    lineBoxes.append((
+                        top: baseline - font.ascender,
+                        bottom: baseline - font.descender
+                    ))
+                }
+            }
+        }
+        guard !lineBoxes.isEmpty else { return }
+
+        let ordered = lineBoxes.sorted { $0.top < $1.top }
+        var merged: [(top: CGFloat, bottom: CGFloat)] = []
+        for box in ordered {
+            if let last = merged.last, box.top <= last.bottom + 16 {
+                merged[merged.count - 1].bottom = max(last.bottom, box.bottom)
+            } else {
+                merged.append((top: box.top, bottom: box.bottom))
+            }
+        }
+
+        let blockX = rect.minX
+        let blockWidth = rect.width
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: rect).addClip()
+
+        let fillColor: NSColor = theme.isDark
+            ? NSColor(hex: "#24211D")
+            : NSColor(hex: "#F3EFE6")
+        let barColor: NSColor = theme.isDark
+            ? NSColor(hex: "#4B453C")
+            : NSColor(hex: "#DAD2C3")
+
+        for block in merged {
+            // 上下各 4pt 内边距；CJK 字形的 descender 会让视觉重心偏下，
+            // 整块上移 3pt，让看到的上下留白相等。
+            let opticalShift: CGFloat = 5
+            let top = rect.minY - scrollOffset + block.top - 4 - opticalShift
+            let bottom = rect.minY - scrollOffset + block.bottom + 4 - opticalShift
+            let visibleTop = max(top, rect.minY)
+            let visibleBottom = min(bottom, rect.maxY)
+            guard visibleBottom > visibleTop + 0.5 else { continue }
+
+            let blockRect = CGRect(
+                x: blockX,
+                y: visibleTop,
+                width: blockWidth,
+                height: visibleBottom - visibleTop
+            )
+            fillColor.setFill()
+            NSBezierPath(
+                roundedRect: blockRect,
+                xRadius: 6,
+                yRadius: 6
+            ).fill()
+
+            // 左侧色条：与块同高，左缘保持直角。
+            let barRect = CGRect(
+                x: blockX,
+                y: visibleTop,
+                width: 5,
+                height: visibleBottom - visibleTop
+            )
+            barColor.setFill()
+            NSBezierPath(rect: barRect).fill()
+        }
+
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    /// 卡片标题右侧的放大图标（两个斜向箭头）。
+    private static func drawCardExpandGlyph(in rect: CGRect, color: NSColor) {
+        guard rect.width > 2, rect.height > 2 else { return }
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let topRight = CGPoint(x: rect.maxX, y: rect.maxY)
+        let bottomLeft = CGPoint(x: rect.minX, y: rect.minY)
+        let head: CGFloat = 2.6
+
+        color.setStroke()
+        let path = NSBezierPath()
+        path.lineWidth = 1
+        path.lineCapStyle = .round
+
+        path.move(to: center)
+        path.line(to: topRight)
+        path.move(to: topRight)
+        path.line(to: CGPoint(x: topRight.x - head, y: topRight.y))
+        path.move(to: topRight)
+        path.line(to: CGPoint(x: topRight.x, y: topRight.y - head))
+
+        path.move(to: bottomLeft)
+        path.line(to: center)
+        path.move(to: bottomLeft)
+        path.line(to: CGPoint(x: bottomLeft.x + head, y: bottomLeft.y))
+        path.move(to: bottomLeft)
+        path.line(to: CGPoint(x: bottomLeft.x, y: bottomLeft.y + head))
+
+        path.stroke()
     }
 
     // MARK: - Connectors

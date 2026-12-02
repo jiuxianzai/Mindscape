@@ -87,6 +87,18 @@ struct AppCommands: Commands {
                 )
             }
 
+            Button("放大备注") {
+                guard let id = app.editor?.selectedNodes.first?.id,
+                      let note = app.editor?.map.node(id)?.note,
+                      !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                NotificationCenter.default.post(
+                    name: .mindscapeExpandNote,
+                    object: nil,
+                    userInfo: ["nodeID": id]
+                )
+            }
+            .keyboardShortcut("e", modifiers: [.command, .option])
+
             Divider()
 
             Button("显示 / 隐藏大纲") {

@@ -29,6 +29,19 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: app.updates.shouldShowBanner)
+        // 浮层打开时把底下的窗口内容（含工具栏）一起禁用，避免点到后面的按钮
+        .disabled(app.isTrashPresented)
+        .overlay {
+            if app.isTrashPresented {
+                TrashDialog { app.isTrashPresented = false }
+            }
+        }
+        .animation(.easeOut(duration: 0.16), value: app.isTrashPresented)
+        .onDisappear {
+            // 窗口关掉时浮层状态不该跟着 AppModel 活下去，
+            // 否则再打开窗口会看到一个「开着浮层、底下全禁用」的界面
+            app.isTrashPresented = false
+        }
         .task {
             app.applyAppearance()
             AgentCoordinator.shared.attach(app: app)

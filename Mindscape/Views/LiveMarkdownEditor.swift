@@ -12,18 +12,36 @@ struct LiveMarkdownEditor: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        guard let textView = scroll.documentView as? NSTextView else { return scroll }
+        let scroll = NSScrollView()
+        let textView = QuoteTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 0))
 
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
+        scroll.documentView = textView
+
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(
+            width: CGFloat.greatestFiniteMagnitude,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.containerSize = NSSize(
+            width: 0,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        textView.textContainer?.widthTracksTextView = true
 
         textView.delegate = context.coordinator
         textView.isRichText = false
         textView.allowsUndo = true
-        textView.drawsBackground = false
+        // 必须让 NSTextView 走 drawBackground，QuoteTextView 才能画引用块；
+        // 背景保持透明，露出的仍是 SwiftUI 的编辑区底色。
+        textView.drawsBackground = true
+        textView.backgroundColor = .clear
         textView.textContainerInset = NSSize(width: 4, height: 4)
         textView.font = LiveMarkdownStyler.bodyFont
         textView.textColor = .labelColor
@@ -353,14 +371,29 @@ enum LiveMarkdownStyler {
             paragraph.paragraphSpacingBefore = 6
             paragraph.paragraphSpacing = 2
         } else if let match = quoteRegex.firstMatch(in: lineText, range: NSRange(location: 0, length: length)) {
+            contentStart = match.range.length
+            let content = NSRange(location: fullLine.location + contentStart, length: max(0, length - contentStart))
+
+            // 渲染态和卡片引用块保持同一套视觉：浅米灰底、左侧 5pt 色条、
+            // 上下 8pt、左右 12/8pt 内边距，正文色 + 轻微斜体。
+            // 当前正在编辑的源码行不铺块，仍显示 > 原文。
             if !showBlockPrefix {
                 hide(NSRange(location: fullLine.location, length: match.range.length), in: result)
+
+                // 引用块背景由 LiveMarkdownEditor 的 QuoteTextView 统一绘制，
+                // 这里只负责文字缩进、颜色和段落标记。
+                paragraph.headIndent = 20
+                paragraph.firstLineHeadIndent = 20
+                paragraph.paragraphSpacingBefore = 4
+                paragraph.paragraphSpacing = 4
+                result.addAttribute(NoteMarkdown.quoteAttribute, value: true, range: fullLine)
+                result.addAttribute(.foregroundColor, value: NSColor.labelColor, range: content)
+                result.addAttribute(.obliqueness, value: 0.12, range: content)
+                if let font = result.attribute(.font, at: content.location, effectiveRange: nil) as? NSFont,
+                   let italic = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) as? NSFont {
+                    result.addAttribute(.font, value: italic, range: content)
+                }
             }
-            contentStart = match.range.length
-            paragraph.headIndent = 10
-            paragraph.firstLineHeadIndent = 10
-            let content = NSRange(location: fullLine.location + contentStart, length: max(0, length - contentStart))
-            result.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: content)
         } else if let match = taskRegex.firstMatch(in: lineText, range: NSRange(location: 0, length: length)) {
             let marker = match.range(at: 1)
             result.addAttribute(
@@ -622,5 +655,68 @@ enum LiveMarkdownStyler {
                 && selection.location <= NSMaxRange(lineRange)
         }
         return NSIntersectionRange(selection, lineRange).length > 0
+    }
+}
+
+/// 实时编辑器里的引用块背景：TextKit 在当前 NSTextView 下不会绘制
+/// NSTextBlock 的底色/边条，所以直接在文本层后面按行 fragment 画。
+final class QuoteTextView: NSTextView {
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        guard let layoutManager, let textContainer, let storage = textStorage else { return }
+
+        let full = NSRange(location: 0, length: storage.length)
+        guard full.length > 0 else { return }
+
+        var intervals: [(CGFloat, CGFloat)] = []
+        storage.enumerateAttribute(NoteMarkdown.quoteAttribute, in: full) { value, range, _ in
+            guard value as? Bool == true else { return }
+            let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            guard glyphs.length > 0 else { return }
+            layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { _, usedRect, _, _, _ in
+                guard usedRect.height > 0 else { return }
+                intervals.append((usedRect.minY, usedRect.maxY))
+            }
+        }
+        guard !intervals.isEmpty else { return }
+
+        intervals.sort { $0.0 < $1.0 }
+        var merged: [(CGFloat, CGFloat)] = []
+        for interval in intervals {
+            if let last = merged.last, interval.0 <= last.1 + 16 {
+                merged[merged.count - 1].1 = max(last.1, interval.1)
+            } else {
+                merged.append(interval)
+            }
+        }
+
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let fill = dark ? NSColor(hex: "#24211D") : NSColor(hex: "#F3EFE6")
+        let bar = dark ? NSColor(hex: "#4B453C") : NSColor(hex: "#DAD2C3")
+        let origin = textContainerOrigin
+        let width = textContainer.size.width
+
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: rect).addClip()
+        for interval in merged {
+            let top = origin.y + interval.0 - 4
+            let bottom = origin.y + interval.1 + 4
+            let block = NSRect(
+                x: origin.x,
+                y: top,
+                width: width,
+                height: max(bottom - top, 1)
+            )
+            fill.setFill()
+            NSBezierPath(roundedRect: block, xRadius: 6, yRadius: 6).fill()
+            bar.setFill()
+            NSBezierPath(rect: NSRect(
+                x: origin.x,
+                y: top,
+                width: 5,
+                height: block.height
+            )).fill()
+        }
+        NSGraphicsContext.restoreGraphicsState()
     }
 }

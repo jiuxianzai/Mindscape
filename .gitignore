@@ -21,3 +21,6 @@ xcuserdata/
 *.mobileprovision
 *.cer
 *.key
+
+# 本地验收截图 / 临时产物
+.dsh-artifacts/

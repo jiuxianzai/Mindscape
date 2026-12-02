@@ -23,6 +23,8 @@ final class AppModel {
     var searchText: String = ""
     var scope: LibraryScope = .all
     var startupError: String?
+    /// 回收站浮层是否展开。浮层放在 RootView 上，点遮罩就能关。
+    var isTrashPresented = false
     var appearanceMode: AppearanceMode {
         didSet {
             guard appearanceMode != oldValue else { return }

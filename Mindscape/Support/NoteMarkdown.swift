@@ -118,6 +118,8 @@ enum NoteMarkdown {
     static let linkAttribute = NSAttributedString.Key("com.youyanping.mindscape.note-link")
     /// 高亮颜色（`HighlightColor.rawValue`）。同样存语义，绘制时才按明暗主题取色。
     static let highlightAttribute = NSAttributedString.Key("com.youyanping.mindscape.note-highlight")
+    /// 引用段落标记：卡片绘制左侧灰边框时用它定位，避免靠缩进误判有序列表。
+    static let quoteAttribute = NSAttributedString.Key("com.youyanping.mindscape.note-quote")
 
     // MARK: - 文档模型
 
@@ -665,9 +667,42 @@ enum NoteMarkdown {
                     attributes: baseAttributes(for: document.lines[index - 1], isFirst: false)
                 ))
             }
-            result.append(lineString(line, isFirst: index == 0))
+            let content = NSMutableAttributedString(
+                attributedString: lineString(line, isFirst: index == 0)
+            )
+            // 引用块第一个/最后一个段落各留 4pt 外边距，上下对称。
+            if case .quote = line.kind {
+                let previousIsQuote = index > 0 && isQuoteLine(document.lines[index - 1])
+                let nextIsQuote = index + 1 < document.lines.count
+                    && isQuoteLine(document.lines[index + 1])
+                if !previousIsQuote || !nextIsQuote,
+                   let style = content.attribute(
+                       .paragraphStyle,
+                       at: 0,
+                       effectiveRange: nil
+                   ) as? NSParagraphStyle,
+                   let spaced = style.mutableCopy() as? NSMutableParagraphStyle {
+                    if !previousIsQuote {
+                        spaced.paragraphSpacingBefore = 4
+                    }
+                    if !nextIsQuote {
+                        spaced.paragraphSpacing = 4
+                    }
+                    content.addAttribute(
+                        .paragraphStyle,
+                        value: spaced,
+                        range: NSRange(location: 0, length: content.length)
+                    )
+                }
+            }
+            result.append(content)
         }
         return result
+    }
+
+    private static func isQuoteLine(_ line: Line) -> Bool {
+        if case .quote = line.kind { return true }
+        return false
     }
 
     /// 把语义角色翻译成当前主题的颜色。只改颜色，不改字体和段落，
@@ -692,6 +727,12 @@ enum NoteMarkdown {
             if role == .code {
                 result.addAttribute(.backgroundColor, value: palette.codeBackground, range: range)
             }
+        }
+
+        // 引用块整段用正文色；行内高亮会再覆盖，保持高亮可读。
+        result.enumerateAttribute(quoteAttribute, in: full, options: []) { value, range, _ in
+            guard value as? Bool == true else { return }
+            result.addAttribute(.foregroundColor, value: palette.body, range: range)
         }
 
         result.enumerateAttribute(.strikethroughStyle, in: full, options: []) { value, range, _ in
@@ -755,7 +796,9 @@ enum NoteMarkdown {
             paragraph.headIndent = 20 + CGFloat(depth) * 12
             paragraph.firstLineHeadIndent = CGFloat(depth) * 12
         case .quote:
-            paragraph.headIndent = 12
+            // 参考图：左侧色条 + 文字留白，首行和换行统一缩进。
+            paragraph.headIndent = 20
+            paragraph.firstLineHeadIndent = 20
         case .code:
             paragraph.lineSpacing = 2
             paragraph.lineBreakMode = .byCharWrapping
@@ -797,7 +840,14 @@ enum NoteMarkdown {
             return prefixed("\(number).  ", runs: line.runs, size: size, paragraph: paragraph)
 
         case .quote:
-            return runsString(line.runs, size: size, paragraph: paragraph)
+            let result = NSMutableAttributedString(
+                attributedString: runsString(line.runs, size: size, paragraph: paragraph)
+            )
+            let full = NSRange(location: 0, length: result.length)
+            result.addAttribute(quoteAttribute, value: true, range: full)
+            // 参考图的引用文字是轻微斜体，整块使用正文色，而不是弱化灰。
+            result.addAttribute(.obliqueness, value: 0.12, range: full)
+            return result
 
         case .code:
             let text = line.runs.map(\.text).joined()

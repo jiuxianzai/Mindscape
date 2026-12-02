@@ -60,6 +60,7 @@ struct WorkspaceView: View {
     @State private var canvasBridge = CanvasBridge()
     @State private var showThemePicker = false
     @State private var showTips = false
+    @State private var expandedNote: ExpandedNoteTarget?
     @State private var tipsAutoShowTask: Task<Void, Never>?
     @State private var toast: String?
     @State private var toastIcon = "checkmark.circle.fill"
@@ -100,6 +101,7 @@ struct WorkspaceView: View {
         .sheet(isPresented: $showExport) {
             ExportSheet(editor: editor)
         }
+        .modifier(NoteExpandSheetModifier(expandedNote: $expandedNote, editor: editor))
         .onReceive(NotificationCenter.default.publisher(for: .mindscapeShowHistory)) { _ in
             showHistory = true
         }
@@ -200,6 +202,9 @@ struct WorkspaceView: View {
         .overlay(alignment: .bottom) {
             CanvasZoomBar(bridge: canvasBridge)
                 .padding(.bottom, 16)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .mindscapeRestoreCanvasFocus)) { _ in
+            canvasBridge.canvas?.restoreFocus()
         }
         .overlay(alignment: .topLeading) {
             if let id = editor.focusNodeID, let node = editor.map.node(id) {
@@ -475,5 +480,22 @@ struct WorkspaceView: View {
                 }
             }
         }
+    }
+}
+
+private struct NoteExpandSheetModifier: ViewModifier {
+    @Binding var expandedNote: ExpandedNoteTarget?
+    let editor: MapEditor
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $expandedNote) { target in
+                NoteExpandedView(editor: editor, nodeID: target.id)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .mindscapeExpandNote)) { note in
+                guard let id = note.userInfo?["nodeID"] as? UUID,
+                      editor.map.node(id) != nil else { return }
+                expandedNote = ExpandedNoteTarget(id: id)
+            }
     }
 }

@@ -14,9 +14,9 @@
   <img src="https://img.shields.io/badge/Swift-5-orange?style=flat-square" alt="Swift 5">
   <img src="https://img.shields.io/badge/dependencies-0-brightgreen?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/data-local-blue?style=flat-square" alt="Local only">
-  <img src="https://img.shields.io/badge/tests-222-brightgreen?style=flat-square" alt="222 tests">
+  <img src="https://img.shields.io/badge/tests-340-brightgreen?style=flat-square" alt="340 tests">
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License">
-  <img src="https://img.shields.io/badge/status-0.7.4-lightgrey?style=flat-square" alt="Status 0.7.4">
+  <img src="https://img.shields.io/badge/status-0.7.5-lightgrey?style=flat-square" alt="Status 0.7.5">
 </p>
 
 <p align="center">
@@ -27,20 +27,20 @@
 
 Mindscape 是一个纯本地的 macOS 思维导图应用：打开即画，数据全部保存在本机。它没有登录、没有云同步、不依赖任何第三方库；默认不联网，只有手动检查更新或在设置里开启自动检查时才会访问 GitHub。
 
-当前版本：**0.7.4**（功能和数据结构仍可能调整）
+当前版本：**0.7.5**（功能和数据结构仍可能调整）
 
-### 0.7.4 新增
+### 0.7.5 新增
 
-- **节点内容卡片**：属性面板里打开「在画布上展示备注」，备注就摊到画布上。叶子节点、折叠的节点是一张小卡片，一根短线连过去；有子节点的节点是一张**总结卡**——大括号从卡片尖端伸出，把整块子节点括起来
-- 卡片跟着布局走：思维导图按分支方向摆在左右两侧，组织架构 / 树形 / 时间轴改成整块下方 + 横向括号，括号图和自由布局一样自带括号
-- 卡片只从当前主题内部取色，换主题跟着换；双击卡片直接编辑备注，卡片文字参与 ⌘F 搜索高亮，导出 PNG / PDF 也带卡片
-- 841 个节点的卡片排布 56ms → 2.4ms（子节点索引、文字宽度缓存、超长备注提前截断）
+- **备注实时 Markdown**：编辑框按 Obsidian 的方式实时排版，光标所在行显示源码，其它行隐藏标记并直接呈现粗体、斜体、删除线、高亮、行内代码、链接和标题；光标移走后自动恢复渲染
+- **统一引用块**：卡片、属性面板备注框、备注放大弹窗使用同一套引用块——整块铺满文字区、左侧 5pt 色条、上下 4pt 内边距；深色主题单独校色，引用文字为正文色 + 轻微斜体
+- **备注工具条与可编辑大窗**：属性面板新增 Markdown 快捷工具条；备注可打开 820×620 的大窗编辑，修改实时写回，长备注可滚动
+- **内容卡片继续完善**：卡片标签带节点名，引用 / 高亮 / 列表按格式渲染；长卡片不再把相邻节点挤弯，841 节点的卡片排布 56ms → 2.4ms
 
 ---
 
 ## 截图
 
-截图和 GIF 全部来自 **0.7.4**（示例数据），在 macOS 虚拟机里实拍。
+截图和 GIF 全部来自 **0.7.5**（示例数据），在 macOS 虚拟机里实拍。
 
 <p align="center">
   <img src="docs/screenshots/main.png" width="100%" alt="主界面：目录、画布与 27 个节点的路线图">
@@ -93,7 +93,7 @@ Mindscape 是一个纯本地的 macOS 思维导图应用：打开即画，数据
 ## 为什么是 Mindscape
 
 - **本地优先**：所有导图在一个 SQLite 文件里，断网可用，不登录，不上传。
-- **原生性能**：画布是自绘 `NSView`，不是 Web/Electron；大图缩放、拖拽仍然跟手，整个 app 只有 5.4 MB。
+- **原生性能**：画布是自绘 `NSView`，不是 Web/Electron；大图缩放、拖拽仍然跟手，整个 app 只有 5.9 MB。
 - **中文输入法友好**：用拼音组字时节点随着候选实时变宽，不会「先折行再弹回」，候选框始终贴着光标——这是 Web 画布类思维导图最常翻车的地方。
 - **动效克制**：折叠/展开按层级错峰落位，残影淡出、控件跟随淡入，不做“整屏闪跳”。
 - **开箱好看**：8 套主题、8 种布局、现代留白与陶土色视觉，不需要自己调样式。
@@ -113,8 +113,8 @@ Mindscape 是一个纯本地的 macOS 思维导图应用：打开即画，数据
 - 工具栏灯泡集中展示画布操作提示；首次显示导图（打开已有或新建）时全局自动展开一次，开始绘图或手动关闭后收起
 - 自由布局：按住 ⌥ 拖到目标节点可迁移父子关系，节点保持当前位置、不触发自动重排；普通拖动仍只调整位置
 - 支持多个头部节点；双击空白处新建头部节点并进入编辑
-- 拖动改层级：拖到节点上挂到它下面；按住 ⌥ 拖到同级节点可调整顺序
-- 思维导图拖动排序：普通拖动同级节点即可上下换序；把一级分支拖到另一侧的分支或根节点左右半边即可换边，整棵子分支跟随；拖动时会用虚线轮廓预览整棵子树的插入位置；同级排序时整组贴在目标节点当前的上方 / 下方，主节点和子节点之间用虚线连接（只画虚线，不填充文字）；节点外约 45pt 带磁吸范围（锁定后 60pt 内保持、切换需再近 8pt），靠近即可锁定最近目标，不用精确压在节点上
+- 拖动改层级：拖到节点上挂到它下面（兄弟节点之间也一样，整棵子树一起挂过去）；按住 ⌥ 拖到同级节点可调整顺序
+- 思维导图拖动排序：拖到同级节点的上沿 / 下沿换序，拖到正中间则挂成它的子节点；把一级分支拖到另一侧分支的上沿 / 下沿、或拖到根节点的左右半边即可换边，整棵子分支跟随；拖动时会用虚线轮廓预览整棵子树的插入位置；同级排序时整组贴在目标节点当前的上方 / 下方，主节点和子节点之间用虚线连接（只画虚线，不填充文字）；节点外约 45pt 带磁吸范围（锁定后 60pt 内保持、切换需再近 8pt），靠近即可锁定最近目标，不用精确压在节点上
 - 思维导图分支排列：属性面板 / 布局菜单可切换「记住布局」（默认，保留手动左右侧）与「平衡布局」（自动平衡左右两侧）
 - 画布快捷键：Space 进入编辑，Enter 新建同级节点（头部节点则新建头部），Tab 新建子节点，⌃Space 把整张导图居中
 - 新增 / 编辑节点时按当前缩放自动居中，节点不断变大也不会跑出视口
@@ -280,7 +280,7 @@ Mindscape 是一个纯本地的 macOS 思维导图应用：打开即画，数据
 
 ### 下载
 
-**下载**：[`Mindscape-0.7.4.dmg`](https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.4/Mindscape-0.7.4.dmg)，打开后把 Mindscape 拖进 Applications。
+**下载**：[`Mindscape-0.7.5.dmg`](https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.5/Mindscape-0.7.5.dmg)，打开后把 Mindscape 拖进 Applications。
 
 当前构建为 **ad-hoc 签名**，没有 notarization。首次打开如果被 Gatekeeper 拦下：
 
@@ -308,7 +308,7 @@ open Mindscape.xcodeproj
 打包与本地安装：
 
 ```bash
-make package    # 生成 dist/Mindscape-0.7.4.dmg、.zip 和 .dmg.sha256
+make package    # 生成 dist/Mindscape-0.7.5.dmg、.zip 和 .dmg.sha256
 make publish    # 用 gh 创建 GitHub Release（需已 gh auth login）
 make install    # 安装到 /Applications 并启动
 ```
@@ -427,7 +427,7 @@ Agent 也可以直接访问 `http://127.0.0.1:47821/openapi.json`（实际端口
 | 图标 | SF Symbols |
 | 数据 | 系统 `libsqlite3`，WAL 模式 |
 | 工程 | XcodeGen（`project.yml`） |
-| 测试 | XCTest（222 个用例，含画布交互与渲染回归） |
+| 测试 | XCTest（340 个用例，含画布交互与渲染回归） |
 | 最低系统 | macOS 14 |
 | 架构 | Universal（arm64 + x86_64） |
 | 第三方依赖 | 无 |

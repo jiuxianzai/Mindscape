@@ -14,9 +14,9 @@
   <img src="https://img.shields.io/badge/Swift-5-orange?style=flat-square" alt="Swift 5">
   <img src="https://img.shields.io/badge/dependencies-0-brightgreen?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/data-local-blue?style=flat-square" alt="Local only">
-  <img src="https://img.shields.io/badge/tests-222-brightgreen?style=flat-square" alt="222 tests">
+  <img src="https://img.shields.io/badge/tests-340-brightgreen?style=flat-square" alt="340 tests">
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License">
-  <img src="https://img.shields.io/badge/status-0.7.4-lightgrey?style=flat-square" alt="Status 0.7.4">
+  <img src="https://img.shields.io/badge/status-0.7.5-lightgrey?style=flat-square" alt="Status 0.7.5">
 </p>
 
 <p align="center">
@@ -27,20 +27,20 @@
 
 Mindscape is a native macOS mind-mapping app built for people who want to think on a canvas and keep the result on their own disk. It opens straight into a canvas, saves continuously, and never asks you to sign in.
 
-**Current version: 0.7.4** — features and the data format may still change.
+**Current version: 0.7.5** — features and the data format may still change.
 
-### What's new in 0.7.4
+### What's new in 0.7.5
 
-- **Node content cards.** Turn on “Show note on canvas” in the inspector and the note moves onto the canvas. Leaves and collapsed nodes get a small card tied by a short line; a node with children gets a **summary card** — a brace leaves the card with its tip and wraps the whole block of children
-- Cards follow the layout: left/right beside branches in the mind map, below the block with a horizontal brace in org chart, tree and timeline; the brace map draws its own brace exactly like the free-form layout
-- Card colours come only from the current theme, so they change with it; double-click a card to edit the note, cards take part in ⌘F search highlighting, and PNG / PDF exports include them
-- Card layout for an 841-node map: 56ms → 2.4ms
+- **Live Markdown notes.** The note editor typesets as you go, Obsidian-style: the caret line shows source, other lines hide markers and render bold, italic, strikethrough, highlights, inline code, links and headings; moving away restores rendering
+- **One quote style everywhere.** Cards, the inspector editor and the expanded note sheet share the same quote block — full width, a 5pt left bar, 4pt vertical padding, body-colour italic text, with separate colours for dark themes
+- **Note toolbar and editable sheet.** A two-row Markdown toolbar sits above the inspector note; an 820×620 sheet edits long notes with live write-back
+- **Content cards keep improving.** Card labels carry the node name, Markdown renders inside cards, long cards no longer bend neighbouring links, and card layout for an 841-node map is 56ms → 2.4ms
 
 ---
 
 ## Screenshots
 
-All screenshots and GIFs are from **0.7.4** (sample data), captured on a real macOS VM.
+All screenshots and GIFs are from **0.7.5** (sample data), captured on a real macOS VM.
 
 <p align="center">
   <img src="docs/screenshots/main.png" width="100%" alt="Main window: folders, canvas and a 27-node roadmap">
@@ -93,7 +93,7 @@ All screenshots and GIFs are from **0.7.4** (sample data), captured on a real ma
 ## Why Mindscape
 
 - **Local-first.** All maps sit in a single SQLite file. Works offline, no login, nothing uploaded.
-- **Native, and small.** The canvas is a hand-drawn `NSView`, not a WebView. The whole app is a 5.4 MB download with zero third-party libraries — no Electron runtime, no bundled browser.
+- **Native, and small.** The canvas is a hand-drawn `NSView`, not a WebView. The whole app is a 5.9 MB download with zero third-party libraries — no Electron runtime, no bundled browser.
 - **CJK input-method friendly.** While you compose text with Pinyin or Zhuyin, the node grows as you type instead of wrapping and snapping back, and the candidate window stays glued to the caret. This is the detail that usually breaks in Web-canvas mind maps.
 - **Restrained motion.** Collapsing a branch staggers children by depth instead of flashing the whole screen; ghosts fade under the real nodes.
 - **Good-looking out of the box.** 8 themes and 8 layouts. You don't have to style anything.
@@ -113,8 +113,8 @@ All screenshots and GIFs are from **0.7.4** (sample data), captured on a real ma
 - The toolbar lightbulb collects canvas tips; opens automatically once globally on the first map, and closes when you start drawing or dismiss it
 - Free-form layout: hold ⌥ while dropping onto a node to reparent it, keeping its position and avoiding auto-layout; a normal drag only moves it
 - Multiple root nodes; double-click empty space to start a new tree
-- Drag to re-parent; hold ⌥ while dragging to reorder among siblings
-- Mind map drag sorting: drag siblings up/down to reorder; drop a first-level branch on a branch on the other side (or on the left/right half of the root) to switch sides, with the whole subtree following; a dashed outline previews the whole subtree at its insertion point; for sibling reordering the group sticks above/below the target’s current position, with dashed links from the parent through every child (outline only); a ~45pt magnetic zone (60pt release radius, 8pt switch margin) locks the nearest target without needing to hit the node precisely
+- Drag to re-parent (siblings nest into each other too, and the whole subtree comes along); hold ⌥ while dragging onto a sibling to reorder
+- Mind map drag sorting: drop on a sibling's upper/lower edge to reorder, drop on its middle to nest it as a child; drop a first-level branch on the upper/lower edge of a branch on the other side (or on the left/right half of the root) to switch sides, with the whole subtree following; a dashed outline previews the whole subtree at its insertion point; for sibling reordering the group sticks above/below the target’s current position, with dashed links from the parent through every child (outline only); a ~45pt magnetic zone (60pt release radius, 8pt switch margin) locks the nearest target without needing to hit the node precisely
 - Mind map branch arrangement: switch between “Remember Layout” (default, keeps manual sides) and “Balanced Layout” (auto-balances both sides) from the inspector or Layout menu
 - Canvas keys: `Space` to edit, `Enter` for a sibling, `Tab` for a child, ⌃Space to center the map
 - Multi-line in-place editing at any zoom level, with IME composition handled correctly
@@ -194,7 +194,7 @@ Always-available menu bar item: open the app, quick new map, new from template, 
 
 ### Download
 
-Download [`Mindscape-0.7.4.dmg`](https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.4/Mindscape-0.7.4.dmg), open it, and drag Mindscape into Applications.
+Download [`Mindscape-0.7.5.dmg`](https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.5/Mindscape-0.7.5.dmg), open it, and drag Mindscape into Applications.
 
 This build is **ad-hoc signed and not notarized**. If Gatekeeper blocks the first launch, run:
 
@@ -219,7 +219,7 @@ xcodegen generate && open Mindscape.xcodeproj
 Packaging and local install:
 
 ```bash
-make package    # writes dist/Mindscape-0.7.4.dmg, .zip, and .dmg.sha256
+make package    # writes dist/Mindscape-0.7.5.dmg, .zip, and .dmg.sha256
 make publish    # creates the GitHub Release via gh (requires gh auth login)
 make install    # installs to /Applications and launches
 ```
@@ -326,7 +326,7 @@ Tables: `documents` (metadata + full map JSON + folder), `folders`, `snapshots` 
 | Icons | SF Symbols (102 symbols) |
 | Storage | System `libsqlite3`, WAL mode |
 | Project | XcodeGen (`project.yml`) |
-| Tests | XCTest, 222 cases including canvas interaction and render regressions |
+| Tests | XCTest, 340 cases including canvas interaction and render regressions |
 | Minimum OS | macOS 14 |
 | Architecture | Universal (arm64 + x86_64) |
 | Third-party dependencies | None |

@@ -205,7 +205,7 @@ final class NoteMarkdownTests: XCTestCase {
         XCTAssertEqual(string.string, "值得记住的一句")
         XCTAssertEqual(roleAt(string, 0), .secondary)
         let paragraph = string.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
-        XCTAssertEqual(paragraph?.headIndent, 12)
+        XCTAssertEqual(paragraph?.headIndent, 20)
     }
 
     func testFencedCodeBlockIsMonospacedAndPreservesSpaces() {
@@ -539,5 +539,43 @@ final class NoteMarkdownTests: XCTestCase {
 
         let markdown = ExportService.markdown(map: map)
         XCTAssertTrue(markdown.contains("=={red}红色高亮=="), "Markdown 导出不应改写备注里的高亮语法")
+    }
+
+    func testQuoteBlockHasSymmetricOuterSpacing() {
+        let string = attributed("前\n> 第一行\n> 第二行\n后")
+        var quoteStyles: [NSParagraphStyle] = []
+        string.enumerateAttribute(
+            NoteMarkdown.quoteAttribute,
+            in: NSRange(location: 0, length: string.length)
+        ) { value, range, _ in
+            guard value as? Bool == true,
+                  let style = string.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle else { return }
+            quoteStyles.append(style)
+        }
+        XCTAssertEqual(quoteStyles.count, 2)
+        XCTAssertEqual(quoteStyles.first?.paragraphSpacingBefore, 4)
+        XCTAssertEqual(quoteStyles.first?.paragraphSpacing, 0)
+        XCTAssertEqual(quoteStyles.last?.paragraphSpacingBefore, 0)
+        XCTAssertEqual(quoteStyles.last?.paragraphSpacing, 4)
+    }
+
+    func testTwoQuoteBlocksBothKeepMarker() {
+        let string = attributed("> 第一段引用\n普通正文\n> 第二段引用")
+        var count = 0
+        string.enumerateAttribute(
+            NoteMarkdown.quoteAttribute,
+            in: NSRange(location: 0, length: string.length)
+        ) { value, _, _ in
+            if value as? Bool == true { count += 1 }
+        }
+        XCTAssertEqual(count, 2)
+    }
+
+    func testQuoteParagraphIsMarkedForBorder() {
+        let result = attributed("> 引用文字")
+        XCTAssertEqual(
+            result.attribute(NoteMarkdown.quoteAttribute, at: 0, effectiveRange: nil) as? Bool,
+            true
+        )
     }
 }

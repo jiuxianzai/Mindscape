@@ -617,4 +617,44 @@ final class ContentCardLayoutTests: XCTestCase {
         }
     }
 
+    func testQuoteCardsExportInEveryTheme() throws {
+        for theme in MapTheme.all {
+            var node = MindNode(text: "中心主题", order: 0)
+            node.note = "# 标题\n> 引用文字\n> 第二行引用\n普通正文"
+            node.showsContent = true
+            var map = MindMap(nodes: [node])
+            map.layout = .mindMap
+            map.themeID = theme.id
+            let layout = LayoutEngine.layout(map)
+            let png = try ExportService.makeData(map: map, layout: layout, format: .png, scale: 1)
+            XCTAssertGreaterThan(png.count, 1000, "主题 \(theme.id) 引用卡片导出为空")
+            let pdf = try ExportService.makeData(map: map, layout: layout, format: .pdf)
+            XCTAssertGreaterThan(pdf.count, 1000, "主题 \(theme.id) 引用卡片 PDF 为空")
+        }
+    }
+
+    func testLongCardCanScrollBeyondViewport() {
+        let note = (1...20).map { "第\($0)行" }.joined(separator: "\n")
+        let width = ContentCardLayout.width(forLevel: 2) - ContentCardLayout.textInsetX * 2
+        let text = ContentCardLayout.textLayout(for: note, width: width)
+        let cardHeight = ContentCardLayout.cardHeight(for: text)
+        let viewport = ContentCardLayout.textViewportHeight(
+            for: CGRect(x: 0, y: 0, width: ContentCardLayout.width(forLevel: 2), height: cardHeight)
+        )
+        let contentHeight = ContentCardLayout.fullTextHeight(for: note, width: width, theme: .all[0])
+        XCTAssertGreaterThan(contentHeight, viewport)
+    }
+
+    func testShortCardDoesNotOverflowViewport() {
+        let note = "一行短备注"
+        let width = ContentCardLayout.width(forLevel: 2) - ContentCardLayout.textInsetX * 2
+        let text = ContentCardLayout.textLayout(for: note, width: width)
+        let cardHeight = ContentCardLayout.cardHeight(for: text)
+        let viewport = ContentCardLayout.textViewportHeight(
+            for: CGRect(x: 0, y: 0, width: ContentCardLayout.width(forLevel: 2), height: cardHeight)
+        )
+        let contentHeight = ContentCardLayout.fullTextHeight(for: note, width: width, theme: .all[0])
+        XCTAssertLessThanOrEqual(contentHeight, viewport)
+    }
+
 }

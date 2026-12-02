@@ -2363,6 +2363,138 @@ extension MindscapeFeatureTests {
         )
     }
 
+    /// 拖到兄弟节点的正中间 = 挂成它的子节点。
+    /// 之前思维导图里同级拖动只会换序，兄弟节点永远挂不进兄弟节点，也看不到虚拟子树。
+    func testDragSiblingOntoCenterNestsAsChild() throws {
+        let editor = try makeEditor()
+        let canvas = MindCanvasView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
+        canvas.attach(editor: editor, theme: MapTheme.byID("paper"))
+        let window = canvas.attachToTestWindow()
+
+        let source = try XCTUnwrap(node(editor, "里程碑"))
+        let target = try XCTUnwrap(node(editor, "风险"))
+        let parentID = try XCTUnwrap(source.parentID)
+        XCTAssertEqual(parentID, target.parentID, "用例前提：两个节点是兄弟")
+        let subtree = editor.map.subtreeIDs(of: source.id)
+        let targetSubtree = editor.map.subtreeIDs(of: target.id)
+        XCTAssertGreaterThan(subtree.count, 1, "用例前提：被拖节点带着子节点")
+
+        let layout = LayoutEngine.layout(editor.map)
+        let startFrame = try XCTUnwrap(layout.frames[source.id])
+        let targetFrame = try XCTUnwrap(layout.frames[target.id])
+        let start = canvas.convert(canvas.worldToView(startFrame.center), to: nil)
+        let end = canvas.convert(
+            canvas.worldToView(CGPoint(x: targetFrame.midX, y: targetFrame.midY)),
+            to: nil
+        )
+
+        canvas.mouseDown(with: try XCTUnwrap(mouseEvent(.leftMouseDown, at: start, in: window)))
+        canvas.mouseDragged(with: try XCTUnwrap(mouseEvent(.leftMouseDragged, at: end, in: window)))
+
+        let preview = canvas.dropPreviewFrames
+        XCTAssertEqual(Set(preview.keys), subtree, "压到兄弟节点正中间应该画出整棵虚拟子树")
+        XCTAssertEqual(canvas.dropPreviewParentID, target.id, "虚拟子树应该挂在被压住的兄弟节点下")
+        let previewRoot = try XCTUnwrap(preview[source.id])
+        XCTAssertTrue(
+            previewRoot.minX >= targetFrame.maxX - 1 || previewRoot.maxX <= targetFrame.minX + 1,
+            "虚拟子树应该排在目标节点旁边（子节点位置），而不是贴到它的上方 / 下方"
+        )
+
+        canvas.mouseUp(with: try XCTUnwrap(mouseEvent(.leftMouseUp, at: end, in: window)))
+
+        XCTAssertEqual(editor.map.node(source.id)?.parentID, target.id, "拖到兄弟节点正中间应该挂成它的子节点")
+        XCTAssertEqual(editor.map.children(of: target.id).map(\.id).last, source.id, "应该挂成目标的最后一个子节点")
+        XCTAssertEqual(
+            editor.map.subtreeIDs(of: target.id),
+            targetSubtree.union(subtree),
+            "整棵子树应该一起挂过去"
+        )
+
+        editor.undo()
+        XCTAssertEqual(editor.map.node(source.id)?.parentID, parentID, "一次拖动应该只算一步撤销")
+    }
+
+    /// 按住 ⌥ 拖到兄弟节点正中间仍然是换序：想要换位置的老习惯不能丢。
+    func testOptionDragOnSiblingCenterStillReorders() throws {
+        let editor = try makeEditor()
+        let canvas = MindCanvasView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
+        canvas.attach(editor: editor, theme: MapTheme.byID("paper"))
+        let window = canvas.attachToTestWindow()
+
+        let source = try XCTUnwrap(node(editor, "里程碑"))
+        let target = try XCTUnwrap(node(editor, "风险"))
+        let parentID = try XCTUnwrap(source.parentID)
+
+        let layout = LayoutEngine.layout(editor.map)
+        let startFrame = try XCTUnwrap(layout.frames[source.id])
+        let targetFrame = try XCTUnwrap(layout.frames[target.id])
+        let start = canvas.convert(canvas.worldToView(startFrame.center), to: nil)
+        let end = canvas.convert(
+            canvas.worldToView(CGPoint(x: targetFrame.midX, y: targetFrame.midY)),
+            to: nil
+        )
+
+        canvas.mouseDown(with: try XCTUnwrap(mouseEvent(.leftMouseDown, at: start, in: window)))
+        canvas.mouseDragged(with: try XCTUnwrap(mouseEvent(.leftMouseDragged, at: end, in: window, modifiers: .option)))
+        XCTAssertEqual(canvas.dropPreviewParentID, parentID, "按住 ⌥ 时虚拟子树应该还留在原来的父节点下")
+        canvas.mouseUp(with: try XCTUnwrap(mouseEvent(.leftMouseUp, at: end, in: window, modifiers: .option)))
+
+        XCTAssertEqual(editor.map.node(source.id)?.parentID, parentID, "按住 ⌥ 拖动不应该改变父节点")
+        XCTAssertGreaterThan(
+            try XCTUnwrap(editor.map.node(source.id)?.order),
+            try XCTUnwrap(editor.map.node(target.id)?.order),
+            "按住 ⌥ 拖到目标下半部分应该排到它后面"
+        )
+    }
+
+    /// 落在兄弟节点上沿：仍然是插到它前面。
+    func testDragSiblingOntoUpperEdgeReordersBefore() throws {
+        let editor = try makeEditor()
+        let canvas = MindCanvasView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
+        canvas.attach(editor: editor, theme: MapTheme.byID("paper"))
+        let window = canvas.attachToTestWindow()
+
+        let source = try XCTUnwrap(node(editor, "里程碑"))
+        let target = try XCTUnwrap(node(editor, "风险"))
+        let parentID = try XCTUnwrap(source.parentID)
+
+        let layout = LayoutEngine.layout(editor.map)
+        let startFrame = try XCTUnwrap(layout.frames[source.id])
+        let targetFrame = try XCTUnwrap(layout.frames[target.id])
+        let start = canvas.convert(canvas.worldToView(startFrame.center), to: nil)
+        let end = canvas.convert(
+            canvas.worldToView(CGPoint(x: targetFrame.midX, y: targetFrame.minY + targetFrame.height * 0.12)),
+            to: nil
+        )
+
+        canvas.mouseDown(with: try XCTUnwrap(mouseEvent(.leftMouseDown, at: start, in: window)))
+        canvas.mouseDragged(with: try XCTUnwrap(mouseEvent(.leftMouseDragged, at: end, in: window)))
+        canvas.mouseUp(with: try XCTUnwrap(mouseEvent(.leftMouseUp, at: end, in: window)))
+
+        XCTAssertEqual(editor.map.node(source.id)?.parentID, parentID, "落在上沿不应该改变父节点")
+        XCTAssertLessThan(
+            try XCTUnwrap(editor.map.node(source.id)?.order),
+            try XCTUnwrap(editor.map.node(target.id)?.order),
+            "落在上沿应该插到目标前面"
+        )
+    }
+
+    /// 落点分带：上 / 下缘换序，中间挂子节点；⌥ 一律换序。
+    func testNodeDropZoneBands() {
+        let frame = CGRect(x: 0, y: 0, width: 120, height: 100)
+        XCTAssertEqual(NodeDropZone.resolve(in: frame, at: CGPoint(x: 60, y: 5)), .before)
+        XCTAssertEqual(NodeDropZone.resolve(in: frame, at: CGPoint(x: 60, y: 50)), .into)
+        XCTAssertEqual(NodeDropZone.resolve(in: frame, at: CGPoint(x: 60, y: 95)), .after)
+        // 磁吸到节点外时按最近的那条边算
+        XCTAssertEqual(NodeDropZone.resolve(in: frame, at: CGPoint(x: 60, y: -40)), .before)
+        XCTAssertEqual(NodeDropZone.resolve(in: frame, at: CGPoint(x: 60, y: 160)), .after)
+        // 按住 ⌥ 只看落在上半还是下半
+        XCTAssertEqual(NodeDropZone.resolve(in: frame, at: CGPoint(x: 60, y: 50), forceReorder: true), .before)
+        XCTAssertEqual(NodeDropZone.resolve(in: frame, at: CGPoint(x: 60, y: 60), forceReorder: true), .after)
+        // 高度为 0 的退化情况不能崩
+        XCTAssertEqual(NodeDropZone.resolve(in: .zero, at: .zero), .into)
+    }
+
     func testDragFirstLevelBranchToOtherSideAdoptsTargetSide() throws {
         let editor = try makeEditor()
         let canvas = MindCanvasView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))

@@ -3,7 +3,6 @@ import SwiftUI
 
 struct SidebarView: View {
     @Environment(AppModel.self) private var app
-    @State private var showTrash = false
     @State private var renamingFolder: FolderRecord?
     @State private var renameText = ""
     @State private var deletingFolder: FolderRecord?
@@ -17,9 +16,6 @@ struct SidebarView: View {
             content
             Divider()
             footer
-        }
-        .sheet(isPresented: $showTrash) {
-            TrashView()
         }
         .alert("重命名目录", isPresented: renameBinding) {
             TextField("目录名称", text: $renameText)
@@ -237,7 +233,7 @@ struct SidebarView: View {
     private var footer: some View {
         HStack(spacing: 14) {
             Button {
-                showTrash = true
+                app.isTrashPresented = true
             } label: {
                 Label("回收站", systemImage: "trash")
                     .font(.system(size: 11.5))
@@ -527,86 +523,5 @@ struct DocumentRow: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
-    }
-}
-
-// MARK: - Trash
-
-struct TrashView: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var confirmingEmpty = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("回收站")
-                        .font(.system(size: 15, weight: .semibold))
-                    Text("删除的导图会保留在这里，可随时恢复。")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("清空回收站…", role: .destructive) {
-                    confirmingEmpty = true
-                }
-                .controlSize(.small)
-                .disabled(app.trashDocuments.isEmpty)
-
-                Button("完成") { dismiss() }
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(16)
-
-            Divider()
-
-            if app.trashDocuments.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 26))
-                        .foregroundStyle(.tertiary)
-                    Text("回收站是空的")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List {
-                    ForEach(app.trashDocuments) { record in
-                        HStack(spacing: 10) {
-                            Image(systemName: record.layout.symbol)
-                                .foregroundStyle(.secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(record.title)
-                                    .font(.system(size: 12.5, weight: .medium))
-                                Text("删除于 \(record.deletedAt.map { RelativeDate.short($0) } ?? "—")")
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("恢复") { app.restoreDocument(record.id) }
-                                .controlSize(.small)
-                            Button("彻底删除", role: .destructive) {
-                                app.deletePermanently(record.id)
-                            }
-                            .controlSize(.small)
-                        }
-                        .padding(.vertical, 3)
-                    }
-                }
-                .listStyle(.inset)
-            }
-        }
-        .frame(width: 560, height: 440)
-        .alert("清空回收站？", isPresented: $confirmingEmpty) {
-            Button("取消", role: .cancel) {}
-            Button("清空", role: .destructive) {
-                app.emptyTrash()
-            }
-        } message: {
-            Text("回收站里的 \(app.trashDocuments.count) 张导图将被彻底删除，无法恢复。")
-        }
     }
 }

@@ -55,6 +55,25 @@ final class LiveMarkdownStylerTests: XCTestCase {
         XCTAssertTrue(font(result, at: 4).isFixedPitch)
     }
 
+    func testQuoteRendersBlockAndItalicContent() {
+        let text = "> 引用"
+        let result = styled(text)
+        let index = (text as NSString).range(of: "引用").location
+        XCTAssertEqual(
+            result.attribute(NoteMarkdown.quoteAttribute, at: index, effectiveRange: nil) as? Bool,
+            true
+        )
+        XCTAssertNotNil(result.attribute(.obliqueness, at: index, effectiveRange: nil))
+    }
+
+    func testActiveQuoteKeepsSourceWithoutBlock() {
+        let text = "> 引用"
+        let full = NSRange(location: 0, length: (text as NSString).length)
+        let result = styled(text, active: [full])
+        XCTAssertNil(result.attribute(NoteMarkdown.quoteAttribute, at: 0, effectiveRange: nil))
+        XCTAssertGreaterThan(font(result, at: 0).pointSize, 10)
+    }
+
     func testActiveLineRendersInlineSpanAwayFromCaret() {
         let text = "前文 ==高亮== 后文"
         let full = NSRange(location: 0, length: (text as NSString).length)

@@ -439,8 +439,11 @@ extension Notification.Name {
     static let mindscapeToggleInspector = Notification.Name("mindscape.toggleInspector")
     /// 双击画布上的内容卡片：打开属性面板并聚焦备注
     static let mindscapeEditNote = Notification.Name("mindscape.editNote")
+    static let mindscapeExpandNote = Notification.Name("mindscape.expandNote")
     static let mindscapeShowExport = Notification.Name("mindscape.showExport")
     static let mindscapeFind = Notification.Name("mindscape.find")
     static let mindscapeToggleOutline = Notification.Name("mindscape.toggleOutline")
+    /// 浮层（回收站等）关闭后把键盘焦点还给画布
+    static let mindscapeRestoreCanvasFocus = Notification.Name("mindscape.restoreCanvasFocus")
     static let mindscapePresent = Notification.Name("mindscape.present")
 }

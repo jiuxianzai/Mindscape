@@ -216,6 +216,57 @@ enum ContentCardLayout {
         return themed
     }
 
+    // MARK: - 卡片滚动
+
+    private struct FullThemedKey: Hashable {
+        let note: String
+        let width: Int
+        let theme: String
+    }
+
+    private static var fullThemedCache: [FullThemedKey: NSAttributedString] = [:]
+    private static var fullHeightCache: [FullThemedKey: CGFloat] = [:]
+
+    /// 卡片正文的完整版本，不截断；卡片视口不够高时由画布负责滚动。
+    static func fullThemedText(for note: String, width: CGFloat, theme: MapTheme) -> NSAttributedString {
+        let key = FullThemedKey(note: note, width: Int((width * 2).rounded()), theme: theme.id)
+        if let cached = fullThemedCache[key] { return cached }
+
+        let attributed = NoteMarkdown.attributed(NoteMarkdown.parse(note))
+        let themed = NoteMarkdown.colorized(attributed, palette: theme.noteMarkdownPalette)
+        if fullThemedCache.count > 240 {
+            fullThemedCache.removeAll(keepingCapacity: true)
+        }
+        fullThemedCache[key] = themed
+        return themed
+    }
+
+    static func fullTextHeight(for note: String, width: CGFloat, theme: MapTheme) -> CGFloat {
+        let key = FullThemedKey(note: note, width: Int((width * 2).rounded()), theme: theme.id)
+        if let cached = fullHeightCache[key] { return cached }
+        let height = measure(fullThemedText(for: note, width: width, theme: theme), width: width)
+        if fullHeightCache.count > 240 {
+            fullHeightCache.removeAll(keepingCapacity: true)
+        }
+        fullHeightCache[key] = height
+        return height
+    }
+
+    static func textViewportHeight(for cardRect: CGRect) -> CGFloat {
+        max(cardRect.height - topInset - tagHeight - tagGap - bottomInset, 12)
+    }
+
+    /// 卡片右上角的放大按钮，和画布命中测试共用同一块区域。
+    /// 尺寸贴合 9pt 的卡片标签，不再比标题还抢眼。
+    static func expandButtonRect(for cardRect: CGRect) -> CGRect {
+        CGRect(
+            x: cardRect.maxX - textInsetX - 14,
+            y: cardRect.minY + topInset,
+            width: 14,
+            height: 14
+        )
+    }
+
     /// 找出最后一条能完整放下的行，从那里截断并补省略号。
     /// 截的是带样式的属性串，粗体 / 代码 / 列表缩进都跟着保留。
     private static func fitting(_ attributed: NSAttributedString, width: CGFloat, maxHeight: CGFloat) -> NSAttributedString {

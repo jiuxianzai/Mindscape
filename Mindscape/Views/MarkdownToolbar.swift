@@ -6,6 +6,36 @@ private enum MarkdownToolbarStyle {
     static let buttonSize = CGSize(width: 26, height: 24)
 }
 
+/// 工具条按钮的即时悬浮提示。系统 .help 有一两秒延迟，这里补一个立刻出现的。
+private struct MarkdownHoverTooltip: ViewModifier {
+    let text: String
+    let visible: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .top) {
+                if visible {
+                    Text(text)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                        )
+                        .fixedSize()
+                        .offset(y: -24)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+            .zIndex(visible ? 10 : 0)
+            .animation(.easeOut(duration: 0.1), value: visible)
+    }
+}
+
 struct MarkdownToolButton: View {
     let symbol: String
     let help: String
@@ -28,6 +58,7 @@ struct MarkdownToolButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .modifier(MarkdownHoverTooltip(text: help, visible: hovering))
         .help(help)
         .accessibilityLabel(Text(help))
     }
@@ -36,6 +67,7 @@ struct MarkdownToolButton: View {
 struct MarkdownHighlightMenu: View {
     var help: String = String(localized: "高亮")
     var onPick: (NoteMarkdown.HighlightColor) -> Void
+    @State private var hovering = false
 
     var body: some View {
         Menu {
@@ -66,6 +98,8 @@ struct MarkdownHighlightMenu: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .onHover { hovering = $0 }
+        .modifier(MarkdownHoverTooltip(text: help, visible: hovering))
         .help(help)
         .accessibilityLabel(Text(help))
     }
@@ -73,6 +107,7 @@ struct MarkdownHighlightMenu: View {
 
 struct MarkdownHeadingMenu: View {
     var onPick: (Int) -> Void
+    @State private var hovering = false
 
     var body: some View {
         Menu {
@@ -89,6 +124,8 @@ struct MarkdownHeadingMenu: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .onHover { hovering = $0 }
+        .modifier(MarkdownHoverTooltip(text: String(localized: "标题"), visible: hovering))
         .help(String(localized: "标题"))
         .accessibilityLabel(Text(String(localized: "标题")))
     }
