@@ -54,4 +54,35 @@ final class LiveMarkdownStylerTests: XCTestCase {
         XCTAssertLessThan(font(result, at: 0).pointSize, 1)
         XCTAssertTrue(font(result, at: 4).isFixedPitch)
     }
+
+    func testActiveLineRendersInlineSpanAwayFromCaret() {
+        let text = "前文 ==高亮== 后文"
+        let full = NSRange(location: 0, length: (text as NSString).length)
+        let result = LiveMarkdownStyler.attributedString(
+            text,
+            activeRanges: [full],
+            selection: NSRange(location: 0, length: 0),
+            isDark: false
+        )
+        let marker = (text as NSString).range(of: "==").location
+        let content = (text as NSString).range(of: "高亮").location
+        XCTAssertLessThan(font(result, at: marker).pointSize, 1)
+        XCTAssertNotNil(result.attribute(.backgroundColor, at: content, effectiveRange: nil))
+    }
+
+    func testActiveLineRevealsInlineSpanUnderCaret() {
+        let text = "前文 ==高亮== 后文"
+        let full = NSRange(location: 0, length: (text as NSString).length)
+        let marker = (text as NSString).range(of: "==").location
+        let content = (text as NSString).range(of: "高亮").location
+        let result = LiveMarkdownStyler.attributedString(
+            text,
+            activeRanges: [full],
+            selection: NSRange(location: content, length: 0),
+            isDark: false
+        )
+        XCTAssertGreaterThan(font(result, at: marker).pointSize, 10)
+        XCTAssertNil(result.attribute(.backgroundColor, at: content, effectiveRange: nil))
+    }
+
 }

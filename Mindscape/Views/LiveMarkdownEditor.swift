@@ -168,16 +168,17 @@ struct LiveMarkdownEditor: NSViewRepresentable {
             }
 
             let active = editing ? activeLineRanges(in: textView) : []
-            let key = styleKey(active, editing: editing, textView: textView)
+            let selection = textView.selectedRange()
+            let key = styleKey(active, editing: editing, selection: selection, textView: textView)
             guard force || forceNextStyle || key != lastStyleKey else { return }
             forceNextStyle = false
             lastStyleKey = key
 
             isStyling = true
-            let selection = textView.selectedRange()
             let styled = LiveMarkdownStyler.attributedString(
                 textView.string,
                 activeRanges: active,
+                selection: editing ? selection : nil,
                 isDark: isDarkAppearance(for: textView)
             )
             textView.textStorage?.setAttributedString(styled)
@@ -211,9 +212,15 @@ struct LiveMarkdownEditor: NSViewRepresentable {
             return ranges.isEmpty ? [ns.lineRange(for: NSRange(location: start, length: 0))] : ranges
         }
 
-        private func styleKey(_ active: [NSRange], editing: Bool, textView: NSTextView) -> String {
+        private func styleKey(
+            _ active: [NSRange],
+            editing: Bool,
+            selection: NSRange,
+            textView: NSTextView
+        ) -> String {
             let ranges = active.map { "\($0.location)-\($0.length)" }.joined(separator: ",")
-            return "\(editing)-\(ranges)-\(textView.string.hashValue)"
+            let caret = editing ? "\(selection.location)-\(selection.length)" : "-"
+            return "\(editing)-\(ranges)-\(caret)-\(textView.string.hashValue)"
         }
 
         private func isDarkAppearance(for textView: NSTextView) -> Bool {
@@ -250,7 +257,12 @@ enum LiveMarkdownStyler {
     private static let strikeRegex = try! NSRegularExpression(pattern: "~~([^~\\n]+)~~")
     private static let italicRegex = try! NSRegularExpression(pattern: "(?<!\\*)\\*([^*\\n]+)\\*(?!\\*)")
 
-    static func attributedString(_ text: String, activeRanges: [NSRange], isDark: Bool) -> NSAttributedString {
+    static func attributedString(
+        _ text: String,
+        activeRanges: [NSRange],
+        selection: NSRange? = nil,
+        isDark: Bool
+    ) -> NSAttributedString {
         let ns = text as NSString
         let result = NSMutableAttributedString(string: text, attributes: baseAttributes)
         guard ns.length > 0 else { return result }
@@ -269,8 +281,23 @@ enum LiveMarkdownStyler {
             let fence = trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~")
 
             if active {
-                styleSourceLine(lineRange, in: result)
-                if fence { inFence.toggle() }
+                if fence {
+                    styleSourceLine(lineRange, in: result)
+                    inFence.toggle()
+                } else if inFence {
+                    // 代码块里不套行内格式，保持源码。
+                    styleSourceLine(lineRange, in: result)
+                } else if let selection, lineContains(selection, lineRange) {
+                    styleRenderedLine(
+                        lineRange,
+                        lineText: lineText,
+                        in: result,
+                        isDark: isDark,
+                        activeSelection: selection
+                    )
+                } else {
+                    styleSourceLine(lineRange, in: result)
+                }
             } else if inFence {
                 if fence {
                     hide(lineRange, in: result)
@@ -296,21 +323,25 @@ enum LiveMarkdownStyler {
         _ lineRange: NSRange,
         lineText: String,
         in result: NSMutableAttributedString,
-        isDark: Bool
+        isDark: Bool,
+        activeSelection: NSRange? = nil
     ) {
         let nsLine = lineText as NSString
         let length = nsLine.length
         guard length > 0 else { return }
 
         let fullLine = NSRange(location: lineRange.location, length: length)
+        let showBlockPrefix = activeSelection != nil
         var contentStart = 0
         let paragraph = baseParagraph()
 
         if let match = headingRegex.firstMatch(in: lineText, range: NSRange(location: 0, length: length)) {
             let hashes = match.range(at: 1)
             let spaces = match.range(at: 2)
-            hide(NSRange(location: fullLine.location + hashes.location, length: hashes.length), in: result)
-            hide(NSRange(location: fullLine.location + spaces.location, length: spaces.length), in: result)
+            if !showBlockPrefix {
+                hide(NSRange(location: fullLine.location + hashes.location, length: hashes.length), in: result)
+                hide(NSRange(location: fullLine.location + spaces.location, length: spaces.length), in: result)
+            }
             contentStart = match.range.length
             let level = hashes.length
             let size: CGFloat = [18, 16, 14, 13, 12.5, 12][max(0, min(level - 1, 5))]
@@ -320,7 +351,9 @@ enum LiveMarkdownStyler {
             paragraph.paragraphSpacingBefore = 6
             paragraph.paragraphSpacing = 2
         } else if let match = quoteRegex.firstMatch(in: lineText, range: NSRange(location: 0, length: length)) {
-            hide(NSRange(location: fullLine.location, length: match.range.length), in: result)
+            if !showBlockPrefix {
+                hide(NSRange(location: fullLine.location, length: match.range.length), in: result)
+            }
             contentStart = match.range.length
             paragraph.headIndent = 10
             paragraph.firstLineHeadIndent = 10
@@ -351,7 +384,9 @@ enum LiveMarkdownStyler {
             )
             contentStart = match.range.length
         } else if ruleRegex.firstMatch(in: lineText, range: NSRange(location: 0, length: length)) != nil {
-            hide(fullLine, in: result)
+            if !showBlockPrefix {
+                hide(fullLine, in: result)
+            }
             return
         }
 
@@ -359,14 +394,36 @@ enum LiveMarkdownStyler {
 
         let contentRange = NSRange(location: fullLine.location + contentStart, length: max(0, length - contentStart))
         guard contentRange.length > 0 else { return }
-        applyInline(to: contentRange, in: result, isDark: isDark)
+        applyInline(
+            to: contentRange,
+            in: result,
+            isDark: isDark,
+            activeSelection: activeSelection
+        )
     }
 
-    private static func applyInline(to range: NSRange, in result: NSMutableAttributedString, isDark: Bool) {
+    private static func applyInline(
+        to range: NSRange,
+        in result: NSMutableAttributedString,
+        isDark: Bool,
+        activeSelection: NSRange? = nil
+    ) {
         let ns = result.string as NSString
         var protected: [NSRange] = []
+        let isRevealed: (NSRange) -> Bool = { match in
+            guard let activeSelection else { return false }
+            if activeSelection.length == 0 {
+                return activeSelection.location >= match.location
+                    && activeSelection.location <= NSMaxRange(match)
+            }
+            return NSIntersectionRange(match, activeSelection).length > 0
+        }
 
         for match in codeRegex.matches(in: result.string, range: range) {
+            if isRevealed(match.range) {
+                protected.append(match.range)
+                continue
+            }
             let content = match.range(at: 1)
             guard content.location != NSNotFound else { continue }
             hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
@@ -384,7 +441,7 @@ enum LiveMarkdownStyler {
         }
 
         for match in highlightRegex.matches(in: result.string, range: range) {
-            guard !intersects(match.range, protected) else { continue }
+            guard !isRevealed(match.range), !intersects(match.range, protected) else { continue }
             let content = match.range(at: 2)
             guard content.location != NSNotFound, content.length > 0 else { continue }
             let colorName = match.range(at: 1).location != NSNotFound
@@ -404,7 +461,7 @@ enum LiveMarkdownStyler {
         }
 
         for match in linkRegex.matches(in: result.string, range: range) {
-            guard !intersects(match.range, protected) else { continue }
+            guard !isRevealed(match.range), !intersects(match.range, protected) else { continue }
             let label = match.range(at: 1)
             guard label.location != NSNotFound, label.length > 0 else { continue }
             hide(NSRange(location: match.range.location, length: label.location - match.range.location), in: result)
@@ -420,7 +477,7 @@ enum LiveMarkdownStyler {
         }
 
         for match in boldRegex.matches(in: result.string, range: range) {
-            guard !intersects(match.range, protected) else { continue }
+            guard !isRevealed(match.range), !intersects(match.range, protected) else { continue }
             let content = match.range(at: 1)
             guard content.location != NSNotFound, content.length > 0 else { continue }
             hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
@@ -430,7 +487,7 @@ enum LiveMarkdownStyler {
         }
 
         for match in strikeRegex.matches(in: result.string, range: range) {
-            guard !intersects(match.range, protected) else { continue }
+            guard !isRevealed(match.range), !intersects(match.range, protected) else { continue }
             let content = match.range(at: 1)
             guard content.location != NSNotFound, content.length > 0 else { continue }
             hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
@@ -440,7 +497,7 @@ enum LiveMarkdownStyler {
         }
 
         for match in italicRegex.matches(in: result.string, range: range) {
-            guard !intersects(match.range, protected) else { continue }
+            guard !isRevealed(match.range), !intersects(match.range, protected) else { continue }
             let content = match.range(at: 1)
             guard content.location != NSNotFound, content.length > 0 else { continue }
             hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
@@ -496,5 +553,13 @@ enum LiveMarkdownStyler {
 
     private static func intersects(_ range: NSRange, _ ranges: [NSRange]) -> Bool {
         ranges.contains { NSIntersectionRange(range, $0).length > 0 }
+    }
+
+    private static func lineContains(_ selection: NSRange, _ lineRange: NSRange) -> Bool {
+        if selection.length == 0 {
+            return selection.location >= lineRange.location
+                && selection.location <= NSMaxRange(lineRange)
+        }
+        return NSIntersectionRange(selection, lineRange).length > 0
     }
 }
