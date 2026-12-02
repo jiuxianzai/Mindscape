@@ -106,6 +106,7 @@ final class LiveMarkdownStylerTests: XCTestCase {
         let content = (text as NSString).range(of: "斜体").location
         XCTAssertLessThan(font(result, at: outer).pointSize, 1)
         XCTAssertLessThan(font(result, at: inner).pointSize, 1)
+        XCTAssertTrue(font(result, at: content).fontDescriptor.symbolicTraits.contains(.bold))
         XCTAssertTrue(font(result, at: content).fontDescriptor.symbolicTraits.contains(.italic))
     }
 
@@ -127,6 +128,38 @@ final class LiveMarkdownStylerTests: XCTestCase {
         XCTAssertGreaterThan(font(result, at: 1).pointSize, 10)
         let content = (text as NSString).range(of: "不是斜体").location
         XCTAssertFalse(font(result, at: content).fontDescriptor.symbolicTraits.contains(.italic))
+    }
+
+    func testActiveLineOnlyRevealsSpanUnderCaret() {
+        let text = "==一== 普通 ==二=="
+        let full = NSRange(location: 0, length: (text as NSString).length)
+        let firstMarker = (text as NSString).range(of: "==").location
+        let secondMarker = (text as NSString).range(of: "==", options: .backwards).location
+        let firstContent = (text as NSString).range(of: "一").location
+        let secondContent = (text as NSString).range(of: "二").location
+        let plain = (text as NSString).range(of: "普通").location
+
+        let away = LiveMarkdownStyler.attributedString(
+            text,
+            activeRanges: [full],
+            selection: NSRange(location: plain, length: 0),
+            isDark: false
+        )
+        XCTAssertLessThan(font(away, at: firstMarker).pointSize, 1)
+        XCTAssertLessThan(font(away, at: secondMarker).pointSize, 1)
+        XCTAssertNotNil(away.attribute(.backgroundColor, at: firstContent, effectiveRange: nil))
+        XCTAssertNotNil(away.attribute(.backgroundColor, at: secondContent, effectiveRange: nil))
+
+        let insideFirst = LiveMarkdownStyler.attributedString(
+            text,
+            activeRanges: [full],
+            selection: NSRange(location: firstContent, length: 0),
+            isDark: false
+        )
+        XCTAssertGreaterThan(font(insideFirst, at: firstMarker).pointSize, 10)
+        XCTAssertLessThan(font(insideFirst, at: secondMarker).pointSize, 1)
+        XCTAssertNil(insideFirst.attribute(.backgroundColor, at: firstContent, effectiveRange: nil))
+        XCTAssertNotNil(insideFirst.attribute(.backgroundColor, at: secondContent, effectiveRange: nil))
     }
 
 }
