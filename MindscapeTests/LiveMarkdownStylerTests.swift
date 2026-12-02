@@ -85,4 +85,48 @@ final class LiveMarkdownStylerTests: XCTestCase {
         XCTAssertNil(result.attribute(.backgroundColor, at: content, effectiveRange: nil))
     }
 
+    func testUnderscoreEmphasisRenders() {
+        let text = "__下划线粗体__ 和 _下划线斜体_"
+        let result = styled(text)
+        let boldMarker = (text as NSString).range(of: "__").location
+        let boldContent = (text as NSString).range(of: "下划线粗体").location
+        let italicMarker = (text as NSString).range(of: "_下划线斜体_").location
+        let italicContent = (text as NSString).range(of: "下划线斜体").location
+        XCTAssertLessThan(font(result, at: boldMarker).pointSize, 1)
+        XCTAssertTrue(font(result, at: boldContent).fontDescriptor.symbolicTraits.contains(.bold))
+        XCTAssertLessThan(font(result, at: italicMarker).pointSize, 1)
+        XCTAssertTrue(font(result, at: italicContent).fontDescriptor.symbolicTraits.contains(.italic))
+    }
+
+    func testNestedBoldItalicRenders() {
+        let text = "**粗体里有 *斜体* 结尾**"
+        let result = styled(text)
+        let outer = (text as NSString).range(of: "**").location
+        let inner = (text as NSString).range(of: "*斜体*").location
+        let content = (text as NSString).range(of: "斜体").location
+        XCTAssertLessThan(font(result, at: outer).pointSize, 1)
+        XCTAssertLessThan(font(result, at: inner).pointSize, 1)
+        XCTAssertTrue(font(result, at: content).fontDescriptor.symbolicTraits.contains(.italic))
+    }
+
+    func testSuffixHighlightColorRenders() {
+        let text = "==文字=={red}"
+        let result = styled(text)
+        let marker = (text as NSString).range(of: "==").location
+        let content = (text as NSString).range(of: "文字").location
+        let suffix = (text as NSString).range(of: "{red}").location
+        XCTAssertLessThan(font(result, at: marker).pointSize, 1)
+        XCTAssertNotNil(result.attribute(.backgroundColor, at: content, effectiveRange: nil))
+        XCTAssertLessThan(font(result, at: suffix).pointSize, 1)
+    }
+
+    func testEscapedMarkersRemainLiteral() {
+        let text = "\\*不是斜体\\*"
+        let result = styled(text)
+        XCTAssertLessThan(font(result, at: 0).pointSize, 1)
+        XCTAssertGreaterThan(font(result, at: 1).pointSize, 10)
+        let content = (text as NSString).range(of: "不是斜体").location
+        XCTAssertFalse(font(result, at: content).fontDescriptor.symbolicTraits.contains(.italic))
+    }
+
 }

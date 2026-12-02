@@ -250,12 +250,14 @@ enum LiveMarkdownStyler {
     private static let orderedRegex = try! NSRegularExpression(pattern: "^(\\s*\\d+[.)])\\s+")
     private static let ruleRegex = try! NSRegularExpression(pattern: "^\\s*([-*_])(?:\\s*\\1){2,}\\s*$")
 
-    private static let codeRegex = try! NSRegularExpression(pattern: "(?<!`)" + "`([^`\\n]+)`" + "(?!`)")
-    private static let highlightRegex = try! NSRegularExpression(pattern: "==(?:\\{([^}\\n]+)\\})?([^=\\n]+)==")
-    private static let linkRegex = try! NSRegularExpression(pattern: "\\[([^\\]\\n]+)\\]\\(([^)\\n]+)\\)")
-    private static let boldRegex = try! NSRegularExpression(pattern: "(?<!\\*)\\*\\*([^*\\n]+)\\*\\*(?!\\*)")
-    private static let strikeRegex = try! NSRegularExpression(pattern: "~~([^~\\n]+)~~")
-    private static let italicRegex = try! NSRegularExpression(pattern: "(?<!\\*)\\*([^*\\n]+)\\*(?!\\*)")
+    private static let codeRegex = try! NSRegularExpression(pattern: "(?<!\\\\)(?<!`)" + "`([^`\\n]+)`" + "(?!`)")
+    private static let highlightRegex = try! NSRegularExpression(pattern: "(?<!\\\\)==(?:\\{([^}\\n]+)\\})?([^=\\n]+)==(?:\\{([^}\\n]+)\\})?")
+    private static let linkRegex = try! NSRegularExpression(pattern: "(?<!\\\\)\\[([^\\]\\n]+)\\]\\(([^)\\n]+)\\)")
+    private static let boldRegex = try! NSRegularExpression(pattern: "(?<!\\\\)(?<!\\*)\\*\\*(.+?)\\*\\*(?!\\*)")
+    private static let strikeRegex = try! NSRegularExpression(pattern: "(?<!\\\\)~~([^~\\n]+)~~")
+    private static let italicRegex = try! NSRegularExpression(pattern: "(?<!\\\\)(?<!\\*)\\*([^*\\n]+)\\*(?!\\*)")
+    private static let underscoreBoldRegex = try! NSRegularExpression(pattern: "(?<!\\\\)(?<![\\w_])__([^_\\n]+)__(?![\\w_])")
+    private static let underscoreItalicRegex = try! NSRegularExpression(pattern: "(?<!\\\\)(?<![\\w_])_([^_\\n]+)_(?![\\w_])")
 
     static func attributedString(
         _ text: String,
@@ -400,6 +402,7 @@ enum LiveMarkdownStyler {
             isDark: isDark,
             activeSelection: activeSelection
         )
+        hideEscapedMarkers(in: contentRange, result: result)
     }
 
     private static func applyInline(
@@ -444,10 +447,14 @@ enum LiveMarkdownStyler {
             guard !isRevealed(match.range), !intersects(match.range, protected) else { continue }
             let content = match.range(at: 2)
             guard content.location != NSNotFound, content.length > 0 else { continue }
-            let colorName = match.range(at: 1).location != NSNotFound
+            let prefixColor = match.range(at: 1).location != NSNotFound
                 ? ns.substring(with: match.range(at: 1))
                 : nil
-            let color = colorName.flatMap { NoteMarkdown.HighlightColor.named($0) } ?? .yellow
+            let suffixColor = match.range(at: 3).location != NSNotFound
+                ? ns.substring(with: match.range(at: 3))
+                : nil
+            let color = (prefixColor ?? suffixColor)
+                .flatMap { NoteMarkdown.HighlightColor.named($0) } ?? .yellow
             hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
             let suffixStart = NSMaxRange(content)
             hide(NSRange(location: suffixStart, length: NSMaxRange(match.range) - suffixStart), in: result)
@@ -486,6 +493,20 @@ enum LiveMarkdownStyler {
             applyTrait(.boldFontMask, to: content, in: result)
         }
 
+        for match in underscoreBoldRegex.matches(in: result.string, range: range) {
+            if isRevealed(match.range) {
+                protected.append(match.range)
+                continue
+            }
+            guard !intersects(match.range, protected) else { continue }
+            let content = match.range(at: 1)
+            guard content.location != NSNotFound, content.length > 0 else { continue }
+            hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
+            let suffixStart = NSMaxRange(content)
+            hide(NSRange(location: suffixStart, length: NSMaxRange(match.range) - suffixStart), in: result)
+            applyTrait(.boldFontMask, to: content, in: result)
+        }
+
         for match in strikeRegex.matches(in: result.string, range: range) {
             guard !isRevealed(match.range), !intersects(match.range, protected) else { continue }
             let content = match.range(at: 1)
@@ -498,6 +519,20 @@ enum LiveMarkdownStyler {
 
         for match in italicRegex.matches(in: result.string, range: range) {
             guard !isRevealed(match.range), !intersects(match.range, protected) else { continue }
+            let content = match.range(at: 1)
+            guard content.location != NSNotFound, content.length > 0 else { continue }
+            hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
+            let suffixStart = NSMaxRange(content)
+            hide(NSRange(location: suffixStart, length: NSMaxRange(match.range) - suffixStart), in: result)
+            applyTrait(.italicFontMask, to: content, in: result)
+        }
+
+        for match in underscoreItalicRegex.matches(in: result.string, range: range) {
+            if isRevealed(match.range) {
+                protected.append(match.range)
+                continue
+            }
+            guard !intersects(match.range, protected) else { continue }
             let content = match.range(at: 1)
             guard content.location != NSNotFound, content.length > 0 else { continue }
             hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
@@ -532,6 +567,32 @@ enum LiveMarkdownStyler {
         paragraph.headIndent = 8
         paragraph.firstLineHeadIndent = 8
         result.addAttribute(.paragraphStyle, value: paragraph, range: lineRange)
+    }
+
+    private static func hideEscapedMarkers(in range: NSRange, result: NSMutableAttributedString) {
+        let ns = result.string as NSString
+        var index = range.location
+        let end = NSMaxRange(range)
+        while index + 1 < end {
+            if ns.character(at: index) == 92 {
+                let next = ns.character(at: index + 1)
+                if isMarkdownPunctuation(next) {
+                    hide(NSRange(location: index, length: 1), in: result)
+                    index += 2
+                    continue
+                }
+            }
+            index += 1
+        }
+    }
+
+    private static func isMarkdownPunctuation(_ character: unichar) -> Bool {
+        switch character {
+        case 92, 42, 95, 126, 61, 96, 91, 93, 40, 41, 35, 62, 45, 43, 46, 33, 124, 123, 125:
+            return true
+        default:
+            return false
+        }
     }
 
     private static func hide(_ range: NSRange, in result: NSMutableAttributedString) {
