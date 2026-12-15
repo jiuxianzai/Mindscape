@@ -18,7 +18,7 @@ struct NoteSyntaxHelpView: View {
         Example(syntax: "- 列表", label: "列表"),
         Example(syntax: "> 引用", label: "引用"),
         Example(syntax: "```代码块```", label: "代码块"),
-        Example(syntax: "==文字==", label: "高亮")
+        Example(syntax: "==文字==", label: "背景高亮")
     ]
 
     var body: some View {
@@ -46,7 +46,7 @@ struct NoteSyntaxHelpView: View {
 
             Divider()
 
-            Text("高亮：==文字== 默认黄色；=={红}文字== 可换色（黄/橙/红/绿/蓝/紫/粉/灰）")
+            Text("背景高亮：==文字== 默认黄色；=={红}文字== 可换色（黄/橙/红/绿/蓝/紫/粉/灰）。目前只支持背景高亮，不支持文字颜色。")
                 .font(.system(size: 10.5))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

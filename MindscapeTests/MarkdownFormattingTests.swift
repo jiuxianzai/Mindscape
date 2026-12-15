@@ -135,6 +135,23 @@ final class MarkdownFormattingTests: XCTestCase {
         XCTAssertEqual(edit.selection, NSRange(location: 8, length: 2))
     }
 
+    func testHighlightRecolorsWhenSelectionPartiallyOverlapsMarkers() {
+        let text = "这是一段==测试文字==，用来验证高亮效果。"
+        let leading = apply(.highlight(.green), text, NSRange(location: 4, length: 6))
+        XCTAssertEqual(leading.text, "这是一段=={green}测试文字==，用来验证高亮效果。")
+        XCTAssertEqual(leading.selection, NSRange(location: 13, length: 4))
+
+        let trailing = apply(.highlight(.green), text, NSRange(location: 6, length: 6))
+        XCTAssertEqual(trailing.text, "这是一段=={green}测试文字==，用来验证高亮效果。")
+        XCTAssertEqual(trailing.selection, NSRange(location: 13, length: 4))
+    }
+
+    func testHighlightBetweenTwoHighlightsWrapsOnlySelection() {
+        let text = "==A== 普通 ==B=="
+        let edit = apply(.highlight(.green), text, range(of: "普通", in: text))
+        XCTAssertEqual(edit.text, "==A== =={green}普通== ==B==")
+    }
+
     func testHighlightTogglesOffSelectionIncludingMarkers() {
         let text = "=={red}重点=="
         let edit = apply(.highlight(.red), text, NSRange(location: 0, length: (text as NSString).length))

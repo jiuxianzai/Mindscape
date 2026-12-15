@@ -101,7 +101,23 @@ final class LiveMarkdownStylerTests: XCTestCase {
             isDark: false
         )
         XCTAssertGreaterThan(font(result, at: marker).pointSize, 10)
-        XCTAssertNil(result.attribute(.backgroundColor, at: content, effectiveRange: nil))
+        // 源码模式下也保留高亮底色，刚上色时能立刻看出效果
+        XCTAssertNotNil(result.attribute(.backgroundColor, at: content, effectiveRange: nil))
+    }
+
+    func testActiveLineSelectionKeepsHighlightBackground() {
+        let text = "前文 ==高亮== 后文"
+        let full = NSRange(location: 0, length: (text as NSString).length)
+        let marker = (text as NSString).range(of: "==").location
+        let content = (text as NSString).range(of: "高亮").location
+        let result = LiveMarkdownStyler.attributedString(
+            text,
+            activeRanges: [full],
+            selection: NSRange(location: content, length: 2),
+            isDark: false
+        )
+        XCTAssertGreaterThan(font(result, at: marker).pointSize, 10)
+        XCTAssertNotNil(result.attribute(.backgroundColor, at: content, effectiveRange: nil))
     }
 
     func testUnderscoreEmphasisRenders() {
@@ -177,7 +193,7 @@ final class LiveMarkdownStylerTests: XCTestCase {
         )
         XCTAssertGreaterThan(font(insideFirst, at: firstMarker).pointSize, 10)
         XCTAssertLessThan(font(insideFirst, at: secondMarker).pointSize, 1)
-        XCTAssertNil(insideFirst.attribute(.backgroundColor, at: firstContent, effectiveRange: nil))
+        XCTAssertNotNil(insideFirst.attribute(.backgroundColor, at: firstContent, effectiveRange: nil))
         XCTAssertNotNil(insideFirst.attribute(.backgroundColor, at: secondContent, effectiveRange: nil))
     }
 

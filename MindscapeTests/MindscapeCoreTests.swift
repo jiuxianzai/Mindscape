@@ -1476,6 +1476,16 @@ extension MindscapeFeatureTests {
 
         let event = try XCTUnwrap(keyEvent("a", keyCode: 0, in: window))
         canvas.keyDown(with: event)
+        // 首键会放回事件队列，由窗口派发给刚成为第一响应者的输入框
+        let posted = NSApp.nextEvent(
+            matching: .keyDown,
+            until: Date().addingTimeInterval(0.05),
+            inMode: .default,
+            dequeue: true
+        )
+        if let posted {
+            window.sendEvent(posted)
+        }
 
         let textView = try XCTUnwrap(canvas.subviews.compactMap { $0 as? NSTextView }.last)
         XCTAssertTrue(textView.isEditable)

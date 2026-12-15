@@ -13,7 +13,7 @@ struct LiveMarkdownEditor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
-        let textView = QuoteTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 0))
+        let textView = QuoteTextView(frame: NSRect(x: 0, y: 0, width: 0, height: 14))
 
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -21,19 +21,17 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         scroll.scrollerStyle = .overlay
         scroll.documentView = textView
 
+        // 与 NSTextView.scrollableTextView() 的配置保持一致：宽度跟随滚动视图，
+        // 高度随内容增长，长文在侧栏宽度内自动折行并纵向滚动。
         textView.minSize = NSSize(width: 0, height: 0)
-        textView.maxSize = NSSize(
-            width: CGFloat.greatestFiniteMagnitude,
-            height: CGFloat.greatestFiniteMagnitude
-        )
+        textView.maxSize = NSSize(width: 0, height: 10_000_000)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
-        textView.autoresizingMask = [.width]
-        textView.textContainer?.containerSize = NSSize(
-            width: 0,
-            height: CGFloat.greatestFiniteMagnitude
-        )
+        textView.autoresizingMask = [.width, .height]
+        textView.textContainer?.containerSize = NSSize(width: 0, height: 10_000_000)
         textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.heightTracksTextView = false
+        textView.textContainer?.lineFragmentPadding = 0
 
         textView.delegate = context.coordinator
         textView.isRichText = false
@@ -46,15 +44,15 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         textView.font = LiveMarkdownStyler.bodyFont
         textView.textColor = .labelColor
         textView.typingAttributes = LiveMarkdownStyler.baseAttributes
+        // 选区底色用半透明：刚给选中的文字上高亮时，高亮底色能透过选区显示出来。
+        textView.selectedTextAttributes = [
+            .backgroundColor: NSColor.selectedTextBackgroundColor.withAlphaComponent(0.35),
+            .foregroundColor: NSColor.labelColor
+        ]
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
-        textView.isHorizontallyResizable = false
-        textView.isVerticallyResizable = true
-        textView.autoresizingMask = [.width]
-        textView.textContainer?.widthTracksTextView = true
-        textView.textContainer?.lineFragmentPadding = 0
         textView.string = text
 
         context.coordinator.textView = textView
@@ -477,7 +475,7 @@ enum LiveMarkdownStyler {
         }
 
         for match in highlightRegex.matches(in: result.string, range: range) {
-            guard !isRevealed(match.range), !intersects(match.range, protected) else { continue }
+            guard !intersects(match.range, protected) else { continue }
             let content = match.range(at: 2)
             guard content.location != NSNotFound, content.length > 0 else { continue }
             let prefixColor = match.range(at: 1).location != NSNotFound
@@ -488,9 +486,13 @@ enum LiveMarkdownStyler {
                 : nil
             let color = (prefixColor ?? suffixColor)
                 .flatMap { NoteMarkdown.HighlightColor.named($0) } ?? .yellow
-            hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
-            let suffixStart = NSMaxRange(content)
-            hide(NSRange(location: suffixStart, length: NSMaxRange(match.range) - suffixStart), in: result)
+            // 源码模式下也保留高亮底色：刚用工具条给选中的文字上色时，
+            // 光标还停在片段里，如果这时不铺底色，用户看不出高亮是否生效。
+            if !isRevealed(match.range) {
+                hide(NSRange(location: match.range.location, length: content.location - match.range.location), in: result)
+                let suffixStart = NSMaxRange(content)
+                hide(NSRange(location: suffixStart, length: NSMaxRange(match.range) - suffixStart), in: result)
+            }
             result.addAttributes(
                 [
                     .backgroundColor: color.fill(isDark: isDark),

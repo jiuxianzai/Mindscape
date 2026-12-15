@@ -14,9 +14,9 @@
   <img src="https://img.shields.io/badge/Swift-5-orange?style=flat-square" alt="Swift 5">
   <img src="https://img.shields.io/badge/dependencies-0-brightgreen?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/data-local-blue?style=flat-square" alt="Local only">
-  <img src="https://img.shields.io/badge/tests-340-brightgreen?style=flat-square" alt="340 tests">
+  <img src="https://img.shields.io/badge/tests-343-brightgreen?style=flat-square" alt="343 tests">
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License">
-  <img src="https://img.shields.io/badge/status-0.7.5-lightgrey?style=flat-square" alt="Status 0.7.5">
+  <img src="https://img.shields.io/badge/status-0.7.6-lightgrey?style=flat-square" alt="Status 0.7.6">
 </p>
 
 <p align="center">
@@ -27,20 +27,20 @@
 
 Mindscape is a native macOS mind-mapping app built for people who want to think on a canvas and keep the result on their own disk. It opens straight into a canvas, saves continuously, and never asks you to sign in.
 
-**Current version: 0.7.5** — features and the data format may still change.
+**Current version: 0.7.6** — features and the data format may still change.
 
-### What's new in 0.7.5
+### What's fixed in 0.7.6
 
-- **Live Markdown notes.** The note editor typesets as you go, Obsidian-style: the caret line shows source, other lines hide markers and render bold, italic, strikethrough, highlights, inline code, links and headings; moving away restores rendering
-- **One quote style everywhere.** Cards, the inspector editor and the expanded note sheet share the same quote block — full width, a 5pt left bar, 4pt vertical padding, body-colour italic text, with separate colours for dark themes
-- **Note toolbar and editable sheet.** A two-row Markdown toolbar sits above the inspector note; an 820×620 sheet edits long notes with live write-back
-- **Content cards keep improving.** Card labels carry the node name, Markdown renders inside cards, long cards no longer bend neighbouring links, and card layout for an 841-node map is 56ms → 2.4ms
+- **First pinyin letter after creating a node is no longer typed as English.** The first key is re-posted to the event queue so the window delivers it to the newly focused editor; model write-backs no longer interrupt IME composition
+- **Long notes wrap in the inspector.** The scroll view now matches `NSTextView.scrollableTextView()`'s configuration, so long text wraps to the sidebar width and scrolls vertically
+- **Highlights are visible immediately.** Source mode keeps the highlight background and the selection colour is translucent; partially overlapping an existing highlight now recolours it correctly
+- **Background highlight is clearly separated from text colour.** The menu now reads "Yellow highlight / Orange highlight…" with rectangle swatches, and the syntax help states that only background highlighting is supported
 
 ---
 
 ## Screenshots
 
-All screenshots and GIFs are from **0.7.5** (sample data), captured on a real macOS VM.
+All screenshots and GIFs are from **0.7.6** (sample data), captured on a real macOS VM.
 
 <p align="center">
   <img src="docs/screenshots/main.png" width="100%" alt="Main window: folders, canvas and a 27-node roadmap">
@@ -194,7 +194,7 @@ Always-available menu bar item: open the app, quick new map, new from template, 
 
 ### Download
 
-Download [`Mindscape-0.7.5.dmg`](https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.5/Mindscape-0.7.5.dmg), open it, and drag Mindscape into Applications.
+Download [`Mindscape-0.7.6.dmg`](https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.6/Mindscape-0.7.6.dmg), open it, and drag Mindscape into Applications.
 
 This build is **ad-hoc signed and not notarized**. If Gatekeeper blocks the first launch, run:
 
@@ -219,7 +219,7 @@ xcodegen generate && open Mindscape.xcodeproj
 Packaging and local install:
 
 ```bash
-make package    # writes dist/Mindscape-0.7.5.dmg, .zip, and .dmg.sha256
+make package    # writes dist/Mindscape-0.7.6.dmg, .zip, and .dmg.sha256
 make publish    # creates the GitHub Release via gh (requires gh auth login)
 make install    # installs to /Applications and launches
 ```
@@ -326,7 +326,7 @@ Tables: `documents` (metadata + full map JSON + folder), `folders`, `snapshots` 
 | Icons | SF Symbols (102 symbols) |
 | Storage | System `libsqlite3`, WAL mode |
 | Project | XcodeGen (`project.yml`) |
-| Tests | XCTest, 340 cases including canvas interaction and render regressions |
+| Tests | XCTest, 343 cases including canvas interaction and render regressions |
 | Minimum OS | macOS 14 |
 | Architecture | Universal (arm64 + x86_64) |
 | Third-party dependencies | None |

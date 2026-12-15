@@ -387,39 +387,40 @@ enum MarkdownFormatting {
         )
     }
 
+    private static let highlightRegex = try! NSRegularExpression(
+        pattern: "(?<!\\\\)==(?:\\{([^}\\n]+)\\})?([^=\\n]+)==(?:\\{([^}\\n]+)\\})?"
+    )
+
     private static func highlightBounds(in ns: NSString, range: NSRange) -> HighlightBounds? {
-        let selected = ns.substring(with: range)
-        let selectedNS = selected as NSString
-        if let open = openMarker(selectedNS, at: 0),
-           selectedNS.length >= open.length + 2,
-           selectedNS.hasSuffix("==") {
-            let contentLength = selectedNS.length - open.length - 2
-            if contentLength > 0 {
-                return HighlightBounds(
-                    openRange: NSRange(location: range.location, length: open.length),
-                    closeRange: NSRange(location: range.location + range.length - 2, length: 2),
-                    contentRange: NSRange(location: range.location + open.length, length: contentLength),
-                    color: open.color,
-                    includesMarkers: true,
-                    content: selectedNS.substring(with: NSRange(location: open.length, length: contentLength))
-                )
-            }
+        // 用和高亮语法同一套正则找包住选区的那一段高亮：选区只覆盖了
+        // `==文字` 或 `文字==` 的一部分时也能认出整段，不会把选区再包一层
+        // 标记变成 `=={色}==文字====`；选区在两段高亮之间时也不会误判。
+        let lineRange = ns.lineRange(for: NSRange(location: min(range.location, ns.length), length: 0))
+        let matches = highlightRegex.matches(in: ns as String, range: lineRange)
+        guard let match = matches.first(where: { NSIntersectionRange($0.range, range).length > 0 }) else {
+            return nil
         }
-
-        guard let openStart = doubleEqualsBefore(ns, before: range.location),
-              let open = openMarker(ns, at: openStart),
-              openStart + open.length <= range.location,
-              let closeStart = doubleEqualsAfter(ns, from: NSMaxRange(range)),
-              closeStart >= openStart + open.length,
-              closeStart > openStart + open.length else { return nil }
-
+        let content = match.range(at: 2)
+        guard content.location != NSNotFound, content.length > 0 else { return nil }
+        let openRange = NSRange(location: match.range.location, length: content.location - match.range.location)
+        let closeRange = NSRange(location: NSMaxRange(content), length: NSMaxRange(match.range) - NSMaxRange(content))
+        let prefixColor = match.range(at: 1).location != NSNotFound
+            ? ns.substring(with: match.range(at: 1))
+            : nil
+        let suffixColor = match.range(at: 3).location != NSNotFound
+            ? ns.substring(with: match.range(at: 3))
+            : nil
+        let color = (prefixColor ?? suffixColor)
+            .flatMap { NoteMarkdown.HighlightColor.named($0) } ?? .yellow
+        let includesMarkers = range.location == match.range.location
+            && NSMaxRange(range) == NSMaxRange(match.range)
         return HighlightBounds(
-            openRange: NSRange(location: openStart, length: open.length),
-            closeRange: NSRange(location: closeStart, length: 2),
-            contentRange: NSRange(location: openStart + open.length, length: closeStart - openStart - open.length),
-            color: open.color,
-            includesMarkers: false,
-            content: ns.substring(with: NSRange(location: openStart + open.length, length: closeStart - openStart - open.length))
+            openRange: openRange,
+            closeRange: closeRange,
+            contentRange: content,
+            color: color,
+            includesMarkers: includesMarkers,
+            content: ns.substring(with: content)
         )
     }
 
@@ -440,28 +441,6 @@ enum MarkdownFormatting {
             return nil
         }
         return (2, .yellow)
-    }
-
-    private static func doubleEqualsBefore(_ ns: NSString, before location: Int) -> Int? {
-        var index = location - 2
-        while index >= 0 {
-            if ns.character(at: index) == 61, ns.character(at: index + 1) == 61 { return index }
-            index -= 1
-        }
-        return nil
-    }
-
-    private static func doubleEqualsAfter(_ ns: NSString, from location: Int) -> Int? {
-        var index = location
-        while index + 1 < ns.length {
-            if ns.character(at: index) == 92 {
-                index += 2
-                continue
-            }
-            if ns.character(at: index) == 61, ns.character(at: index + 1) == 61 { return index }
-            index += 1
-        }
-        return nil
     }
 
     // MARK: - 链接

@@ -65,7 +65,7 @@ struct MarkdownToolButton: View {
 }
 
 struct MarkdownHighlightMenu: View {
-    var help: String = String(localized: "高亮")
+    var help: String = String(localized: "背景高亮")
     var onPick: (NoteMarkdown.HighlightColor) -> Void
     @State private var hovering = false
 
@@ -76,9 +76,9 @@ struct MarkdownHighlightMenu: View {
                     onPick(color)
                 } label: {
                     Label {
-                        Text(color.title)
+                        Text(String(format: String(localized: "%@高亮"), color.title))
                     } icon: {
-                        Image(systemName: "circle.fill")
+                        Image(systemName: "rectangle.fill")
                             .foregroundStyle(Color(nsColor: color.fill(isDark: false)))
                     }
                 }
@@ -87,9 +87,9 @@ struct MarkdownHighlightMenu: View {
             HStack(spacing: 2) {
                 Image(systemName: "highlighter")
                     .font(.system(size: 11.5, weight: .semibold))
-                Circle()
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                     .fill(Color(nsColor: NoteMarkdown.HighlightColor.yellow.fill(isDark: false)))
-                    .frame(width: 4, height: 4)
+                    .frame(width: 6, height: 4)
             }
             .foregroundStyle(Color.primary.opacity(0.74))
             .frame(width: 28, height: MarkdownToolbarStyle.buttonSize.height)

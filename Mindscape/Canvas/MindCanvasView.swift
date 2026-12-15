@@ -219,7 +219,10 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
             cancelEditing()
             return
         }
-        guard let textView = editTextView, textView.string != node.text else { return }
+        // 输入法组字期间模型里的文字还是上一拍的内容：这时把模型回写到输入框
+        // 会清掉 marked text，组字被截断成单个字母。组字结束后 textDidChange
+        // 会先把最终文字同步回模型，再走这里，不会丢字。
+        guard let textView = editTextView, !textView.hasMarkedText(), textView.string != node.text else { return }
         textView.string = node.text
         appliedEditingFont = nil
         updateEditorFrame()
@@ -2569,11 +2572,13 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
 
                 // 不要预先把 event.characters 写进节点：中文输入法下第一个按键
                 // 只是拼音字母（如 n / z），提前写入会把英文留在节点里，
-                // 输入法反而收不到这次按键。先进入编辑，再把事件原样交给输入框，
-                // 由 NSTextView 的输入上下文决定是插入字符还是开始组字。
+                // 输入法反而收不到这次按键。先进入编辑，再把事件放回事件队列，
+                // 让窗口按正常路径派发给刚成为第一响应者的输入框；直接调
+                // interpretKeyEvents / sendEvent 时输入法组字会在下一个按键前
+                // 被清掉，首字母仍会留在节点里。
                 beginEditing(id)
-                if let textView = editTextView {
-                    textView.interpretKeyEvents([event])
+                if editTextView != nil {
+                    NSApp.postEvent(event, atStart: true)
                     return
                 }
             }
