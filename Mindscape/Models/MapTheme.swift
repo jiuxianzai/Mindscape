@@ -170,7 +170,7 @@ struct MapTheme: Identifiable, Hashable {
         )
     }
 
-    private static func mix(_ a: NSColor, _ b: NSColor, fraction: CGFloat, lift: CGFloat = 0) -> NSColor {
+    static func mix(_ a: NSColor, _ b: NSColor, fraction: CGFloat, lift: CGFloat = 0) -> NSColor {
         guard let lhs = a.usingColorSpace(.sRGB), let rhs = b.usingColorSpace(.sRGB) else { return a }
         let t = min(max(fraction, 0), 1)
         func channel(_ x: CGFloat, _ y: CGFloat) -> CGFloat {

@@ -2179,8 +2179,9 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         menu.addItem(menuItem(loc("添加子主题"), #selector(menuAddChild)))
         menu.addItem(menuItem(loc("编辑文字"), #selector(menuEdit)))
 
-        if let node = editor?.map.node(id) {
-            let hasNote = !node.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let node = editor?.map.node(id)
+        let hasNote = !(node?.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        if let node {
             menu.addItem(menuItem(
                 node.showsContent ? loc("收起内容") : loc("展示内容"),
                 #selector(menuToggleContent),
@@ -2218,6 +2219,20 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         colorItem.submenu = colorMenu
         menu.addItem(colorItem)
 
+        let noteColorMenu = NSMenu()
+        let currentNoteColor = (node?.noteColorHex ?? "").uppercased()
+        for (name, hex) in colorChoices {
+            let item = NSMenuItem(title: loc(name), action: #selector(menuSetNoteColor(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = hex
+            item.state = currentNoteColor == hex.uppercased() ? .on : .off
+            noteColorMenu.addItem(item)
+        }
+        let noteColorItem = NSMenuItem(title: loc("备注背景"), action: nil, keyEquivalent: "")
+        noteColorItem.submenu = noteColorMenu
+        noteColorItem.isEnabled = hasNote
+        menu.addItem(noteColorItem)
+
         if let editor, editor.map.layout == .free {
             menu.addItem(arrangeMenu())
         }
@@ -2251,6 +2266,20 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         let colorItem = NSMenuItem(title: loc("批量颜色"), action: nil, keyEquivalent: "")
         colorItem.submenu = colorMenu
         menu.addItem(colorItem)
+
+        let noteColorMenu = NSMenu()
+        let noteColorValues = Set(editor?.selectedNodes.map { ($0.noteColorHex ?? "").uppercased() } ?? [])
+        let currentNoteColor = noteColorValues.count == 1 ? noteColorValues.first : nil
+        for (name, hex) in colorChoices {
+            let item = NSMenuItem(title: loc(name), action: #selector(menuSetBatchNoteColor(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = hex
+            item.state = currentNoteColor == hex.uppercased() ? .on : .off
+            noteColorMenu.addItem(item)
+        }
+        let noteColorItem = NSMenuItem(title: loc("批量备注背景"), action: nil, keyEquivalent: "")
+        noteColorItem.submenu = noteColorMenu
+        menu.addItem(noteColorItem)
 
         menu.addItem(menuItem(loc("清除图标"), #selector(menuClearIcons)))
 
@@ -2346,6 +2375,18 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
         editor?.setColor(hex?.isEmpty == true ? nil : hex, for: ids)
     }
 
+    @objc private func menuSetNoteColor(_ sender: NSMenuItem) {
+        guard let id = editor?.selection.first else { return }
+        let hex = sender.representedObject as? String
+        editor?.setNoteColor(hex?.isEmpty == true ? nil : hex, for: id)
+    }
+
+    @objc private func menuSetBatchNoteColor(_ sender: NSMenuItem) {
+        guard let ids = editor?.selection else { return }
+        let hex = sender.representedObject as? String
+        editor?.setNoteColor(hex?.isEmpty == true ? nil : hex, for: ids)
+    }
+
     @objc private func menuClearIcons() {
         guard let ids = editor?.selection else { return }
         editor?.setIcon(nil, for: ids)
@@ -2419,7 +2460,10 @@ final class MindCanvasView: NSView, NSTextViewDelegate, NSUserInterfaceValidatio
             let contentHeight = ContentCardLayout.fullTextHeight(
                 for: note,
                 width: max(card.textWidth, 24),
-                theme: theme
+                style: theme.noteCardStyle(
+                    colorHex: editor?.map.node(cardID)?.noteColorHex,
+                    isSummary: card.isSummary
+                )
             )
             let viewport = ContentCardLayout.textViewportHeight(for: card.rect)
             let maxOffset = ContentCardLayout.textLayout(

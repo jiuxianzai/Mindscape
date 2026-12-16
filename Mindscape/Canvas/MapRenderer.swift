@@ -153,20 +153,24 @@ enum MapRenderer {
             context.saveGState()
             context.setAlpha(alpha)
 
+            let node = map.node(card.nodeID)
+            let style = theme.noteCardStyle(colorHex: node?.noteColorHex, isSummary: card.isSummary)
             if let block = card.block {
                 drawCardBrace(block: block.offsetBy(dx: offset.width, dy: offset.height), card: rect, side: card.side, theme: theme)
             } else {
                 drawCardLeader(
                     from: CGPoint(x: card.anchor.x + offset.width, y: card.anchor.y + offset.height),
                     to: CGPoint(x: card.attach.x + offset.width, y: card.attach.y + offset.height),
-                    theme: theme
+                    theme: theme,
+                    accent: style.accent
                 )
             }
             drawCardBody(
-                map: map,
+                node: node,
                 card: card,
                 rect: rect,
                 theme: theme,
+                style: style,
                 selection: selection,
                 scrollOffset: selection.cardScrollOffsets[card.nodeID] ?? 0,
                 showScrollbar: selection.selectedCardID == card.nodeID
@@ -271,7 +275,12 @@ enum MapRenderer {
         path.stroke()
     }
 
-    private static func drawCardLeader(from anchor: CGPoint, to attach: CGPoint, theme: MapTheme) {
+    private static func drawCardLeader(
+        from anchor: CGPoint,
+        to attach: CGPoint,
+        theme: MapTheme,
+        accent: NSColor
+    ) {
         let path = NSBezierPath()
         path.move(to: anchor)
 
@@ -294,22 +303,22 @@ enum MapRenderer {
         path.stroke()
 
         let dotRect = CGRect(x: attach.x - 2.6, y: attach.y - 2.6, width: 5.2, height: 5.2)
-        theme.accent.setFill()
+        accent.setFill()
         NSBezierPath(ovalIn: dotRect).fill()
     }
 
     private static func drawCardBody(
-        map: MindMap,
+        node: MindNode?,
         card: ContentCard,
         rect: CGRect,
         theme: MapTheme,
+        style: NoteCardStyle,
         selection: RenderSelection,
         scrollOffset: CGFloat,
         showScrollbar: Bool
     ) {
         let radius = ContentCardLayout.cornerRadius
         let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
-        let fill = card.isSummary ? theme.contentSummaryFill : theme.contentCardFill
 
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
@@ -317,36 +326,36 @@ enum MapRenderer {
         shadow.shadowBlurRadius = 9
         shadow.shadowOffset = CGSize(width: 0, height: 2)
         shadow.set()
-        fill.setFill()
+        style.fill.setFill()
         path.fill()
         NSGraphicsContext.restoreGraphicsState()
 
-        theme.contentCardBorder.setStroke()
+        style.border.setStroke()
         path.lineWidth = 1
         path.stroke()
 
         if selection.searchMatches.contains(card.nodeID) {
             let active = selection.activeSearchID == card.nodeID
-            theme.accent.withAlphaComponent(active ? 0.9 : 0.45).setStroke()
+            style.accent.withAlphaComponent(active ? 0.9 : 0.45).setStroke()
             path.lineWidth = active ? 2 : 1.4
             path.stroke()
         }
 
         if selection.selectedCardID == card.nodeID {
-            theme.accent.withAlphaComponent(0.95).setStroke()
+            style.accent.withAlphaComponent(0.95).setStroke()
             path.lineWidth = 2
             path.stroke()
         }
 
         // 标签：小圆点 +「节点名 · 备注 / 总结」，一眼能看出这张卡属于哪个节点
-        let nodeTitle = (map.node(card.nodeID)?.text ?? "")
+        let nodeTitle = (node?.text ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let title = nodeTitle.isEmpty ? String(localized: "未命名") : nodeTitle
         let kind = card.isSummary ? String(localized: "总结") : String(localized: "备注")
-        let note = map.node(card.nodeID)?.note ?? ""
+        let note = node?.note ?? ""
         let hasNote = !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let dotRect = CGRect(x: rect.minX + ContentCardLayout.textInsetX, y: rect.minY + ContentCardLayout.topInset + 3.5, width: 5, height: 5)
-        theme.accent.withAlphaComponent(0.9).setFill()
+        style.accent.withAlphaComponent(0.9).setFill()
         NSBezierPath(ovalIn: dotRect).fill()
 
         let paragraph = NSMutableParagraphStyle()
@@ -355,12 +364,12 @@ enum MapRenderer {
         let label = NSMutableAttributedString()
         label.append(NSAttributedString(string: title, attributes: [
             .font: NSFont.systemFont(ofSize: 9, weight: .semibold),
-            .foregroundColor: theme.contentCardText,
+            .foregroundColor: style.text,
             .paragraphStyle: paragraph
         ]))
         label.append(NSAttributedString(string: " · " + kind, attributes: [
             .font: NSFont.systemFont(ofSize: 9, weight: .medium),
-            .foregroundColor: theme.contentCardTagText,
+            .foregroundColor: style.tagText,
             .paragraphStyle: paragraph,
             .kern: 0.3
         ]))
@@ -378,7 +387,7 @@ enum MapRenderer {
 
         if hasNote, selection.showsCardActions, selection.hoveredCardID == card.nodeID {
             let buttonRect = ContentCardLayout.expandButtonRect(for: rect)
-            theme.contentCardText.withAlphaComponent(0.06).setFill()
+            style.text.withAlphaComponent(0.06).setFill()
             NSBezierPath(
                 roundedRect: buttonRect,
                 xRadius: 4,
@@ -386,7 +395,7 @@ enum MapRenderer {
             ).fill()
             drawCardExpandGlyph(
                 in: buttonRect.insetBy(dx: 3, dy: 3),
-                color: theme.contentCardTagText
+                color: style.tagText
             )
         }
 
@@ -400,7 +409,7 @@ enum MapRenderer {
         drawCardText(
             note,
             in: textRect,
-            theme: theme,
+            style: style,
             scrollOffset: scrollOffset,
             showScrollbar: showScrollbar
         )
@@ -409,21 +418,21 @@ enum MapRenderer {
     private static func drawCardText(
         _ note: String,
         in rect: CGRect,
-        theme: MapTheme,
+        style: NoteCardStyle,
         scrollOffset: CGFloat,
         showScrollbar: Bool
     ) {
         // 卡片高度固定为最多 8 行的视口，正文完整排版后在视口里滚动。
-        let display = ContentCardLayout.fullThemedText(for: note, width: rect.width, theme: theme)
+        let display = ContentCardLayout.fullThemedText(for: note, width: rect.width, style: style)
         let truncated = ContentCardLayout.textLayout(for: note, width: rect.width).truncated
-        let contentHeight = ContentCardLayout.fullTextHeight(for: note, width: rect.width, theme: theme)
+        let contentHeight = ContentCardLayout.fullTextHeight(for: note, width: rect.width, style: style)
         let maxOffset = truncated ? max(contentHeight - rect.height, 0) : 0
         let offset = min(max(scrollOffset, 0), maxOffset)
 
         drawQuoteBlocks(
             in: rect,
             display: display,
-            theme: theme,
+            style: style,
             scrollOffset: offset
         )
 
@@ -445,7 +454,7 @@ enum MapRenderer {
         let thumbHeight = max(18, rect.height * rect.height / max(contentHeight, 1))
         let progress = maxOffset > 0 ? offset / maxOffset : 0
         let thumbY = rect.minY + (rect.height - thumbHeight) * progress
-        theme.contentCardText.withAlphaComponent(0.28).setFill()
+        style.text.withAlphaComponent(0.28).setFill()
         NSBezierPath(
             roundedRect: CGRect(x: rect.maxX + 6, y: thumbY, width: 3, height: thumbHeight),
             xRadius: 1.5,
@@ -458,7 +467,7 @@ enum MapRenderer {
     private static func drawQuoteBlocks(
         in rect: CGRect,
         display: NSAttributedString,
-        theme: MapTheme,
+        style: NoteCardStyle,
         scrollOffset: CGFloat
     ) {
         guard display.length > 0 else { return }
@@ -551,12 +560,8 @@ enum MapRenderer {
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(rect: rect).addClip()
 
-        let fillColor: NSColor = theme.isDark
-            ? NSColor(hex: "#24211D")
-            : NSColor(hex: "#F3EFE6")
-        let barColor: NSColor = theme.isDark
-            ? NSColor(hex: "#4B453C")
-            : NSColor(hex: "#DAD2C3")
+        let fillColor = style.quoteFill
+        let barColor = style.quoteBar
 
         for block in merged {
             // 上下各 4pt 内边距；CJK 字形的 descender 会让视觉重心偏下，

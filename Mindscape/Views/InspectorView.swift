@@ -36,6 +36,7 @@ struct InspectorView: View {
     }
 
     private let accent = Color(nsColor: NSColor(hex: "#C26A4A"))
+    private let paletteHexes = NoteColorPalette.hexes
     private let actionColumns = [
         GridItem(.flexible(), spacing: 6),
         GridItem(.flexible(), spacing: 6)
@@ -203,6 +204,22 @@ struct InspectorView: View {
                     .disabled(editor.map.node(node.id)?.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
                 }
                 .padding(.top, 2)
+
+                if node.showsContent {
+                    VStack(alignment: .leading, spacing: 7) {
+                        sectionLabel("备注背景")
+                        HStack(spacing: 8) {
+                            noteColorSwatch(hex: nil, current: node.noteColorHex, id: node.id)
+                            ForEach(paletteHexes, id: \.self) { hex in
+                                noteColorSwatch(hex: hex, current: node.noteColorHex, id: node.id)
+                            }
+                        }
+                        Text("只影响画布上的备注卡片")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 2)
+                }
             }
             .background(
                 GeometryReader { proxy in
@@ -221,7 +238,7 @@ struct InspectorView: View {
                 sectionLabel("颜色")
                 HStack(spacing: 8) {
                     colorSwatch(hex: nil, current: node.colorHex, id: node.id)
-                    ForEach(["#E8836B", "#E6B450", "#7FB89A", "#7BA7D9", "#A28BC9", "#4A4A52"], id: \.self) { hex in
+                    ForEach(paletteHexes, id: \.self) { hex in
                         colorSwatch(hex: hex, current: node.colorHex, id: node.id)
                     }
                 }
@@ -274,6 +291,10 @@ struct InspectorView: View {
         Set(editor.selectedNodes.map { $0.colorHex ?? "" })
     }
 
+    private var batchNoteColorValues: Set<String> {
+        Set(editor.selectedNodes.map { $0.noteColorHex ?? "" })
+    }
+
     private var batchIconValues: Set<String> {
         Set(editor.selectedNodes.map { $0.icon ?? "" })
     }
@@ -299,10 +320,23 @@ struct InspectorView: View {
                 sectionLabel("批量颜色")
                 HStack(spacing: 8) {
                     batchColorSwatch(hex: nil)
-                    ForEach(["#E8836B", "#E6B450", "#7FB89A", "#7BA7D9", "#A28BC9", "#4A4A52"], id: \.self) { hex in
+                    ForEach(paletteHexes, id: \.self) { hex in
                         batchColorSwatch(hex: hex)
                     }
                 }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                sectionLabel("批量备注背景")
+                HStack(spacing: 8) {
+                    batchNoteColorSwatch(hex: nil)
+                    ForEach(paletteHexes, id: \.self) { hex in
+                        batchNoteColorSwatch(hex: hex)
+                    }
+                }
+                Text("只影响画布上的备注卡片")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
             }
 
             IconPickerView(
@@ -355,15 +389,18 @@ struct InspectorView: View {
         }
     }
 
-    private func batchColorSwatch(hex: String?) -> some View {
-        let values = batchColorValues
-        let isSelected = values.count == 1 && values.first == (hex ?? "")
-        return Button {
-            editor.setColor(hex, for: editor.selection)
-        } label: {
+    private func swatch(
+        hex: String?,
+        isSelected: Bool,
+        fill: Color,
+        help: String,
+        accessibilityLabel: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
             ZStack {
                 Circle()
-                    .fill(hex.map { Color(nsColor: NSColor(hex: $0)) } ?? Color.primary.opacity(0.08))
+                    .fill(fill)
                     .frame(width: 19, height: 19)
                     .overlay(Circle().strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
                 if isSelected {
@@ -384,7 +421,63 @@ struct InspectorView: View {
             )
         }
         .buttonStyle(.plain)
-        .help(hex == nil ? "恢复默认颜色" : "应用到所选节点")
+        .help(help)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func batchColorSwatch(hex: String?) -> some View {
+        let values = batchColorValues
+        let isSelected = values.count == 1 && values.first == (hex ?? "")
+        return swatch(
+            hex: hex,
+            isSelected: isSelected,
+            fill: hex.map { Color(nsColor: NSColor(hex: $0)) } ?? Color.primary.opacity(0.08),
+            help: hex == nil ? "恢复默认颜色" : "应用到所选节点",
+            accessibilityLabel: hex == nil
+                ? String(localized: "默认颜色")
+                : String(format: String(localized: "颜色：%@"), colorName(for: hex))
+        ) {
+            editor.setColor(hex, for: editor.selection)
+        }
+    }
+
+    private func noteSwatchFill(hex: String?) -> Color {
+        if let hex {
+            return Color(nsColor: editor.theme.noteCardStyle(colorHex: hex, isSummary: false).fill)
+        }
+        return Color(nsColor: editor.theme.contentCardFill)
+    }
+
+    private func noteColorSwatch(hex: String?, current: String?, id: UUID) -> some View {
+        let isSelected = (hex ?? "").uppercased() == (current ?? "").uppercased()
+        return swatch(
+            hex: hex,
+            isSelected: isSelected,
+            fill: noteSwatchFill(hex: hex),
+            help: hex == nil ? "恢复默认备注背景" : "使用该颜色作为备注卡片背景",
+            accessibilityLabel: hex == nil
+                ? String(localized: "默认背景")
+                : String(format: String(localized: "备注背景：%@"), colorName(for: hex))
+        ) {
+            editor.setNoteColor(hex, for: id)
+        }
+    }
+
+    private func batchNoteColorSwatch(hex: String?) -> some View {
+        let values = batchNoteColorValues
+        let isSelected = values.count == 1 && values.first?.uppercased() == (hex ?? "").uppercased()
+        return swatch(
+            hex: hex,
+            isSelected: isSelected,
+            fill: noteSwatchFill(hex: hex),
+            help: hex == nil ? "恢复默认备注背景" : "应用到所选节点的备注背景",
+            accessibilityLabel: hex == nil
+                ? String(localized: "默认背景")
+                : String(format: String(localized: "备注背景：%@"), colorName(for: hex))
+        ) {
+            editor.setNoteColor(hex, for: editor.selection)
+        }
     }
 
     // MARK: - Document
@@ -674,39 +767,21 @@ struct InspectorView: View {
 
     private func colorSwatch(hex: String?, current: String?, id: UUID) -> some View {
         let isSelected = (hex ?? "") == (current ?? "")
-        return Button {
+        return swatch(
+            hex: hex,
+            isSelected: isSelected,
+            fill: hex.map { Color(nsColor: NSColor(hex: $0)) } ?? Color.primary.opacity(0.08),
+            help: hex == nil ? "默认颜色" : "使用该颜色",
+            accessibilityLabel: hex == nil
+                ? String(localized: "默认颜色")
+                : String(format: String(localized: "颜色：%@"), colorName(for: hex))
+        ) {
             editor.setColor(hex, for: id)
-        } label: {
-            ZStack {
-                Circle()
-                    .fill(hex.map { Color(nsColor: NSColor(hex: $0)) } ?? Color.primary.opacity(0.08))
-                    .frame(width: 19, height: 19)
-                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
-                if isSelected {
-                    Circle()
-                        .strokeBorder(Color.white, lineWidth: 2)
-                        .frame(width: 12, height: 12)
-                }
-                if hex == nil {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 7, weight: .bold))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .overlay(
-                Circle()
-                    .strokeBorder(Color(nsColor: NSColor(hex: "#C26A4A")), lineWidth: isSelected ? 1.6 : 0)
-                    .frame(width: 23, height: 23)
-            )
         }
-        .buttonStyle(.plain)
-        .help(hex == nil ? "默认颜色" : "使用该颜色")
-        .accessibilityLabel(hex == nil ? String(localized: "默认颜色") : String(format: String(localized: "颜色：%@"), colorName(for: hex)))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func colorName(for hex: String?) -> String {
-        switch hex {
+        switch hex?.uppercased() {
         case "#E8836B": return String(localized: "珊瑚")
         case "#E6B450": return String(localized: "琥珀")
         case "#7FB89A": return String(localized: "薄荷")
