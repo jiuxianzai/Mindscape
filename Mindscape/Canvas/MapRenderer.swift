@@ -161,8 +161,7 @@ enum MapRenderer {
                 drawCardLeader(
                     from: CGPoint(x: card.anchor.x + offset.width, y: card.anchor.y + offset.height),
                     to: CGPoint(x: card.attach.x + offset.width, y: card.attach.y + offset.height),
-                    theme: theme,
-                    accent: style.accent
+                    theme: theme
                 )
             }
             drawCardBody(
@@ -278,8 +277,7 @@ enum MapRenderer {
     private static func drawCardLeader(
         from anchor: CGPoint,
         to attach: CGPoint,
-        theme: MapTheme,
-        accent: NSColor
+        theme: MapTheme
     ) {
         let path = NSBezierPath()
         path.move(to: anchor)
@@ -301,10 +299,6 @@ enum MapRenderer {
         path.lineJoinStyle = .round
         theme.connector.setStroke()
         path.stroke()
-
-        let dotRect = CGRect(x: attach.x - 2.6, y: attach.y - 2.6, width: 5.2, height: 5.2)
-        accent.setFill()
-        NSBezierPath(ovalIn: dotRect).fill()
     }
 
     private static func drawCardBody(
