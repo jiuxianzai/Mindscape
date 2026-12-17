@@ -14,9 +14,9 @@
   <img src="https://img.shields.io/badge/Swift-5-orange?style=flat-square" alt="Swift 5">
   <img src="https://img.shields.io/badge/dependencies-0-brightgreen?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/data-local-blue?style=flat-square" alt="Local only">
-  <img src="https://img.shields.io/badge/tests-361-brightgreen?style=flat-square" alt="361 tests">
+  <img src="https://img.shields.io/badge/tests-370-brightgreen?style=flat-square" alt="370 tests">
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License">
-  <img src="https://img.shields.io/badge/status-0.7.7-lightgrey?style=flat-square" alt="Status 0.7.7">
+  <img src="https://img.shields.io/badge/status-0.7.8-lightgrey?style=flat-square" alt="Status 0.7.8">
 </p>
 
 <p align="center">
@@ -27,19 +27,19 @@
 
 Mindscape is a native macOS mind-mapping app built for people who want to think on a canvas and keep the result on their own disk. It opens straight into a canvas, saves continuously, and never asks you to sign in.
 
-**Current version: 0.7.7** — features and the data format may still change.
+**Current version: 0.7.8** — features and the data format may still change.
 
-### What's fixed in 0.7.7
+### What's new in 0.7.8
 
-- **Undo / redo now syncs the note editor.** When ⌘Z / ⇧⌘Z reverts the model, the live Markdown editor follows; IME composition is still left alone
-- **The trash overlay closes with Esc.** When the empty-trash confirmation is open, Esc closes only the confirmation, not the overlay
-- **Highlight toolbar handles edge-case syntax.** A single `=` inside the content, escaped `\=`, and suffix colours like `==text=={red}` now recolour correctly; whole-note highlighting no longer produces nested markers
+- **Note cards can pick a background colour.** The inspector's “Note Background” or the context menu offers the default plus six colours (coral, amber, mint, sky, violet, graphite); light themes tint it to pastel paper and dark themes to a deep card, with text and Markdown colours re-derived for contrast; batch selection can set it in one go
+- Colours are stored on the node and survive undo / redo, copy / paste, JSON import / export and PNG / PDF export
+- The small dot at the end of a note card's leader line is gone, so a card pushed to the other side of its node no longer leaves a stray dot
 
 ---
 
 ## Screenshots
 
-All screenshots and GIFs are from **0.7.7** (sample data), captured on a real macOS VM.
+All screenshots and GIFs are from **0.7.8** (sample data), captured on a real macOS VM.
 
 <p align="center">
   <img src="docs/screenshots/main.png" width="100%" alt="Main window: folders, canvas and a 27-node roadmap">
@@ -194,7 +194,7 @@ Always-available menu bar item: open the app, quick new map, new from template, 
 
 ### Download
 
-Download [`Mindscape-0.7.7.dmg`](https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.7/Mindscape-0.7.7.dmg), open it, and drag Mindscape into Applications.
+Download [`Mindscape-0.7.8.dmg`](https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.8/Mindscape-0.7.8.dmg), open it, and drag Mindscape into Applications.
 
 This build is **ad-hoc signed and not notarized**. If Gatekeeper blocks the first launch, run:
 
@@ -219,7 +219,7 @@ xcodegen generate && open Mindscape.xcodeproj
 Packaging and local install:
 
 ```bash
-make package    # writes dist/Mindscape-0.7.7.dmg, .zip, and .dmg.sha256
+make package    # writes dist/Mindscape-0.7.8.dmg, .zip, and .dmg.sha256
 make publish    # creates the GitHub Release via gh (requires gh auth login)
 make install    # installs to /Applications and launches
 ```
@@ -326,7 +326,7 @@ Tables: `documents` (metadata + full map JSON + folder), `folders`, `snapshots` 
 | Icons | SF Symbols (102 symbols) |
 | Storage | System `libsqlite3`, WAL mode |
 | Project | XcodeGen (`project.yml`) |
-| Tests | XCTest, 361 cases including canvas interaction and render regressions |
+| Tests | XCTest, 370 cases including canvas interaction and render regressions |
 | Minimum OS | macOS 14 |
 | Architecture | Universal (arm64 + x86_64) |
 | Third-party dependencies | None |
