@@ -29,4 +29,31 @@ extension NSColor {
         let b = Int((rgb.blueComponent * 255).rounded())
         return String(format: "#%02X%02X%02X", r, g, b)
     }
+
+    /// 校验并规范化 `#RRGGBB` / `#RRGGBBAA`；不合法时返回 nil。
+    static func validHex(_ hex: String?) -> String? {
+        guard let raw = hex?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        let string = raw.hasPrefix("#") ? String(raw.dropFirst()) : raw
+        guard string.count == 6 || string.count == 8,
+              string.allSatisfy({ $0.isHexDigit }) else { return nil }
+        return "#" + string.uppercased()
+    }
+
+    /// WCAG 相对亮度，用于计算文字与背景的对比度。
+    var relativeLuminance: CGFloat {
+        guard let rgb = usingColorSpace(.sRGB) else { return 0 }
+        func linear(_ value: CGFloat) -> CGFloat {
+            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(rgb.redComponent)
+            + 0.7152 * linear(rgb.greenComponent)
+            + 0.0722 * linear(rgb.blueComponent)
+    }
+
+    /// 两个不透明颜色的 WCAG 对比度（1 ~ 21）。
+    func contrastRatio(with other: NSColor) -> CGFloat {
+        let first = relativeLuminance
+        let second = other.relativeLuminance
+        return (max(first, second) + 0.05) / (min(first, second) + 0.05)
+    }
 }

@@ -221,7 +221,7 @@ enum ContentCardLayout {
     private struct FullThemedKey: Hashable {
         let note: String
         let width: Int
-        let theme: String
+        let style: String
     }
 
     private static var fullThemedCache: [FullThemedKey: NSAttributedString] = [:]
@@ -229,11 +229,19 @@ enum ContentCardLayout {
 
     /// 卡片正文的完整版本，不截断；卡片视口不够高时由画布负责滚动。
     static func fullThemedText(for note: String, width: CGFloat, theme: MapTheme) -> NSAttributedString {
-        let key = FullThemedKey(note: note, width: Int((width * 2).rounded()), theme: theme.id)
+        fullThemedText(
+            for: note,
+            width: width,
+            style: theme.noteCardStyle(colorHex: nil, isSummary: false)
+        )
+    }
+
+    static func fullThemedText(for note: String, width: CGFloat, style: NoteCardStyle) -> NSAttributedString {
+        let key = FullThemedKey(note: note, width: Int((width * 2).rounded()), style: style.cacheKey)
         if let cached = fullThemedCache[key] { return cached }
 
         let attributed = NoteMarkdown.attributed(NoteMarkdown.parse(note))
-        let themed = NoteMarkdown.colorized(attributed, palette: theme.noteMarkdownPalette)
+        let themed = NoteMarkdown.colorized(attributed, palette: style.palette)
         if fullThemedCache.count > 240 {
             fullThemedCache.removeAll(keepingCapacity: true)
         }
@@ -242,9 +250,17 @@ enum ContentCardLayout {
     }
 
     static func fullTextHeight(for note: String, width: CGFloat, theme: MapTheme) -> CGFloat {
-        let key = FullThemedKey(note: note, width: Int((width * 2).rounded()), theme: theme.id)
+        fullTextHeight(
+            for: note,
+            width: width,
+            style: theme.noteCardStyle(colorHex: nil, isSummary: false)
+        )
+    }
+
+    static func fullTextHeight(for note: String, width: CGFloat, style: NoteCardStyle) -> CGFloat {
+        let key = FullThemedKey(note: note, width: Int((width * 2).rounded()), style: style.cacheKey)
         if let cached = fullHeightCache[key] { return cached }
-        let height = measure(fullThemedText(for: note, width: width, theme: theme), width: width)
+        let height = measure(fullThemedText(for: note, width: width, style: style), width: width)
         if fullHeightCache.count > 240 {
             fullHeightCache.removeAll(keepingCapacity: true)
         }

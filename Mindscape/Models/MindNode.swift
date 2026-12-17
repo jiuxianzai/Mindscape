@@ -16,6 +16,8 @@ struct MindNode: Identifiable, Codable, Equatable, Sendable {
     /// 其它节点 / 其它布局忽略这个值。
     var branchSide: MindMapSide?
     var colorHex: String?
+    /// 画布上备注卡片的背景色；nil 表示跟随当前主题。
+    var noteColorHex: String?
     /// 仅自由布局使用
     var position: CGPoint?
 
@@ -30,6 +32,7 @@ struct MindNode: Identifiable, Codable, Equatable, Sendable {
         order: Int = 0,
         branchSide: MindMapSide? = nil,
         colorHex: String? = nil,
+        noteColorHex: String? = nil,
         position: CGPoint? = nil
     ) {
         self.id = id
@@ -42,6 +45,7 @@ struct MindNode: Identifiable, Codable, Equatable, Sendable {
         self.order = order
         self.branchSide = branchSide
         self.colorHex = colorHex
+        self.noteColorHex = noteColorHex
         self.position = position
     }
 
@@ -51,7 +55,7 @@ struct MindNode: Identifiable, Codable, Equatable, Sendable {
 
     // 兼容旧版本用 emoji 字段存图标的数据
     enum CodingKeys: String, CodingKey {
-        case id, parentID, text, note, showsContent, icon, emoji, collapsed, order, branchSide, colorHex, position
+        case id, parentID, text, note, showsContent, icon, emoji, collapsed, order, branchSide, colorHex, noteColorHex, position
     }
 
     init(from decoder: Decoder) throws {
@@ -67,6 +71,7 @@ struct MindNode: Identifiable, Codable, Equatable, Sendable {
         order = try container.decodeIfPresent(Int.self, forKey: .order) ?? 0
         branchSide = try container.decodeIfPresent(MindMapSide.self, forKey: .branchSide)
         colorHex = try container.decodeIfPresent(String.self, forKey: .colorHex)
+        noteColorHex = try container.decodeIfPresent(String.self, forKey: .noteColorHex)
         position = try container.decodeIfPresent(CGPoint.self, forKey: .position)
     }
 
@@ -82,6 +87,7 @@ struct MindNode: Identifiable, Codable, Equatable, Sendable {
         try container.encode(order, forKey: .order)
         try container.encodeIfPresent(branchSide, forKey: .branchSide)
         try container.encodeIfPresent(colorHex, forKey: .colorHex)
+        try container.encodeIfPresent(noteColorHex, forKey: .noteColorHex)
         try container.encodeIfPresent(position, forKey: .position)
     }
 }

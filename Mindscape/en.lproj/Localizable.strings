@@ -716,6 +716,15 @@ Tutorial: jiuxianzai.github.io/Mindscape/#ai-agent";
 "在右侧编辑" = "Edit in Inspector";
 "这条备注还是空的" = "This note is empty";
 
+"备注背景" = "Note Background";
+"默认背景" = "Default Background";
+"备注背景：%@" = "Note Background: %@";
+"恢复默认备注背景" = "Restore Default Note Background";
+"使用该颜色作为备注卡片背景" = "Use This Color as the Note Card Background";
+"只影响画布上的备注卡片" = "Only affects note cards on the canvas";
+"批量备注背景" = "Batch Note Background";
+"应用到所选节点的备注背景" = "Apply to Selected Nodes' Note Backgrounds";
+
 
 "粗体" = "Bold";
 "列表" = "List";

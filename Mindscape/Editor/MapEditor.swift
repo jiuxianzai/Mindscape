@@ -498,6 +498,18 @@ final class MapEditor {
         }
     }
 
+    /// 批量设置画布上备注卡片的背景色；nil 恢复跟随主题。
+    func setNoteColor(_ hex: String?, for ids: Set<UUID>) {
+        let targets = ids.filter { map.node($0) != nil }
+        guard !targets.isEmpty else { return }
+        guard targets.contains(where: { map.node($0)?.noteColorHex != hex }) else { return }
+        mutate { map in
+            for index in map.nodes.indices where targets.contains(map.nodes[index].id) {
+                map.nodes[index].noteColorHex = hex
+            }
+        }
+    }
+
     func setIcon(_ icon: String?, for ids: Set<UUID>) {
         let targets = ids.filter { map.node($0) != nil }
         guard !targets.isEmpty else { return }
@@ -984,6 +996,16 @@ final class MapEditor {
         mutate { map in
             if let index = map.nodes.firstIndex(where: { $0.id == id }) {
                 map.nodes[index].colorHex = hex
+            }
+        }
+    }
+
+    /// 设置画布上备注卡片的背景色；nil 恢复跟随主题。
+    func setNoteColor(_ hex: String?, for id: UUID) {
+        guard let node = map.node(id), node.noteColorHex != hex else { return }
+        mutate { map in
+            if let index = map.nodes.firstIndex(where: { $0.id == id }) {
+                map.nodes[index].noteColorHex = hex
             }
         }
     }
