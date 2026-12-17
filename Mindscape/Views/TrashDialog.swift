@@ -39,8 +39,9 @@ struct TrashDialog: View {
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.24), radius: 26, y: 12)
-        // 浮层打开时把第一响应者从画布上抢过来，空格 / 回车不会穿透到背后的节点
-        .background(DialogFocusCatcher())
+        // 浮层打开时把第一响应者从画布上抢过来，空格 / 回车不会穿透到背后的节点；
+        // Esc 也由这个视图直接处理，隐藏按钮的 cancelAction 在无边框浮层里不生效。
+        .background(DialogFocusCatcher(onEscape: onClose, escapeEnabled: !confirmingEmpty))
         .accessibilityAddTraits(.isModal)
         .alert("清空回收站？", isPresented: $confirmingEmpty) {
             Button("取消", role: .cancel) {}
@@ -71,15 +72,6 @@ struct TrashDialog: View {
             Button("完成") { onClose() }
                 .keyboardShortcut(.defaultAction)
 
-            // Esc 关闭：sheet 可以按 Esc，浮层同样可以。
-            // 确认框弹着的时候把它让给确认框，避免 Esc 连确认框一起关掉。
-            Button("", action: onClose)
-                .keyboardShortcut(.cancelAction)
-                .disabled(confirmingEmpty)
-                .buttonStyle(.plain)
-                .frame(width: 0, height: 0)
-                .opacity(0)
-                .accessibilityHidden(true)
         }
         .padding(16)
     }
@@ -133,14 +125,28 @@ struct TrashDialog: View {
 /// 把键盘焦点从画布上抢过来，并吞掉按键。
 /// 否则浮层打开时按空格 / 回车会落到背后画布的节点上。
 /// 关闭时把焦点还给打开前的那个响应者（画布、搜索框都算），还不了就退回画布。
-private struct DialogFocusCatcher: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { FocusView() }
+struct DialogFocusCatcher: NSViewRepresentable {
+    var onEscape: () -> Void
+    var escapeEnabled: Bool
 
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    func makeNSView(context: Context) -> NSView {
+        let view = FocusView()
+        view.onEscape = onEscape
+        view.escapeEnabled = escapeEnabled
+        return view
+    }
 
-    private final class FocusView: NSView {
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard let view = nsView as? FocusView else { return }
+        view.onEscape = onEscape
+        view.escapeEnabled = escapeEnabled
+    }
+
+    final class FocusView: NSView {
         /// 打开浮层前拿着键盘的那个视图 / 编辑器
         private weak var previousResponder: NSResponder?
+        var onEscape: (() -> Void)?
+        var escapeEnabled = true
 
         override var acceptsFirstResponder: Bool { true }
 
@@ -178,8 +184,12 @@ private struct DialogFocusCatcher: NSViewRepresentable {
         }
 
         override func keyDown(with event: NSEvent) {
-            // 按键直接吞掉，不要让它们穿透到背后的画布。
-            // Esc 由「完成」旁的隐藏按钮用 key equivalent 处理，这里不重复。
+            // Esc 关闭浮层；确认框弹着的时候不关，留给确认框自己处理。
+            if event.keyCode == 53, escapeEnabled {
+                onEscape?()
+                return
+            }
+            // 其余按键直接吞掉，不要让它们穿透到背后的画布。
         }
     }
 }

@@ -6,6 +6,8 @@ import SwiftUI
 struct LiveMarkdownEditor: NSViewRepresentable {
     @Binding var text: String
     var focusToken: Int
+    /// 撤销 / 重做后模型会跳过输入框直接回退，靠这个令牌把文本同步回编辑器
+    var syncToken: Int = 0
     var onFocus: (NSTextView) -> Void
     var onFocusChange: (Bool) -> Void
 
@@ -56,6 +58,7 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         textView.string = text
 
         context.coordinator.textView = textView
+        context.coordinator.lastSyncToken = syncToken
         context.coordinator.installOutsideClickMonitor()
         context.coordinator.applyStyles(force: true)
         return scroll
@@ -70,16 +73,24 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         context.coordinator.parent = self
 
         // 编辑中文本视图才是唯一真相：SwiftUI 的 binding 可能还慢一拍，
-        // 这时用旧的 text 回写会把刚输入的内容抹掉。
+        // 这时用旧的 text 回写会把刚输入的内容抹掉。只有撤销 / 重做这类
+        // 「模型主动回退」才用 syncToken 强制回写；组字期间先跳过，等组字结束。
+        let coordinator = context.coordinator
         let editing = textView.window?.firstResponder === textView
-        if !editing, textView.string != text {
+        let externalSync = coordinator.lastSyncToken != syncToken
+        if externalSync, !textView.hasMarkedText() {
+            coordinator.lastSyncToken = syncToken
+        }
+        if textView.string != text,
+           !textView.hasMarkedText(),
+           !editing || externalSync {
             let selection = textView.selectedRange()
             textView.string = text
             let length = (text as NSString).length
             let location = min(selection.location, length)
             let maxLength = max(0, length - location)
             textView.setSelectedRange(NSRange(location: location, length: min(selection.length, maxLength)))
-            context.coordinator.forceNextStyle = true
+            coordinator.forceNextStyle = true
         }
 
         if focusToken != context.coordinator.lastFocusToken {
@@ -96,6 +107,7 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         var parent: LiveMarkdownEditor
         weak var textView: NSTextView?
         var lastFocusToken = 0
+        var lastSyncToken = 0
         var forceNextStyle = false
 
         private var isEditing = false
@@ -170,6 +182,8 @@ struct LiveMarkdownEditor: NSViewRepresentable {
 
         func applyStyles(force: Bool) {
             guard let textView else { return }
+            // 输入法组字期间重排属性串会打断 marked text，等组字结束再排版。
+            guard !textView.hasMarkedText() else { return }
 
             // 只认实际的 first responder：点画布 / 其它输入框后，即使没收到
             // textDidEndEditing，下一次布局也会把所有行恢复成渲染态。
@@ -387,8 +401,8 @@ enum LiveMarkdownStyler {
                 result.addAttribute(NoteMarkdown.quoteAttribute, value: true, range: fullLine)
                 result.addAttribute(.foregroundColor, value: NSColor.labelColor, range: content)
                 result.addAttribute(.obliqueness, value: 0.12, range: content)
-                if let font = result.attribute(.font, at: content.location, effectiveRange: nil) as? NSFont,
-                   let italic = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) as? NSFont {
+                if let font = result.attribute(.font, at: content.location, effectiveRange: nil) as? NSFont {
+                    let italic = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
                     result.addAttribute(.font, value: italic, range: content)
                 }
             }

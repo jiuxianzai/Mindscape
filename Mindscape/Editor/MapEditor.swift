@@ -15,6 +15,8 @@ final class MapEditor {
     private(set) var map: MindMap
     var selection: Set<UUID> = []
     private(set) var revision: Int = 0
+    /// 撤销 / 重做令牌：备注编辑器靠它把模型回退同步回输入框
+    private(set) var undoRedoToken = 0
     private(set) var fitToken: Int = 0
     /// 请求画布把整张导图居中（不改变缩放）
     private(set) var centerContentToken: Int = 0
@@ -1230,6 +1232,7 @@ final class MapEditor {
         selection = selection.filter { map.node($0) != nil }
         sanitizeFocus()
         revision += 1
+        undoRedoToken &+= 1
         scheduleSave()
     }
 
@@ -1241,6 +1244,7 @@ final class MapEditor {
         selection = selection.filter { map.node($0) != nil }
         sanitizeFocus()
         revision += 1
+        undoRedoToken &+= 1
         scheduleSave()
     }
 

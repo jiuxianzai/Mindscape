@@ -172,6 +172,7 @@ struct InspectorView: View {
                         set: { editor.setNote($0, for: node.id) }
                     ),
                     focusToken: noteFocusToken,
+                    syncToken: editor.undoRedoToken,
                     onFocus: { textView in
                         noteTextView.view = textView
                         noteFieldFocused = true

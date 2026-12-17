@@ -96,6 +96,7 @@ struct NoteExpandedView: View {
             LiveMarkdownEditor(
                 text: noteBinding,
                 focusToken: focusToken,
+                syncToken: editor.undoRedoToken,
                 onFocus: { _ in },
                 onFocusChange: { _ in }
             )

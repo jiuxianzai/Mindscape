@@ -14,9 +14,9 @@
   <img src="https://img.shields.io/badge/Swift-5-orange?style=flat-square" alt="Swift 5">
   <img src="https://img.shields.io/badge/dependencies-0-brightgreen?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/data-local-blue?style=flat-square" alt="Local only">
-  <img src="https://img.shields.io/badge/tests-343-brightgreen?style=flat-square" alt="343 tests">
+  <img src="https://img.shields.io/badge/tests-361-brightgreen?style=flat-square" alt="361 tests">
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License">
-  <img src="https://img.shields.io/badge/status-0.7.6-lightgrey?style=flat-square" alt="Status 0.7.6">
+  <img src="https://img.shields.io/badge/status-0.7.7-lightgrey?style=flat-square" alt="Status 0.7.7">
 </p>
 
 <p align="center">
@@ -27,20 +27,19 @@
 
 Mindscape 是一个纯本地的 macOS 思维导图应用：打开即画，数据全部保存在本机。它没有登录、没有云同步、不依赖任何第三方库；默认不联网，只有手动检查更新或在设置里开启自动检查时才会访问 GitHub。
 
-当前版本：**0.7.6**（功能和数据结构仍可能调整）
+当前版本：**0.7.7**（功能和数据结构仍可能调整）
 
-### 0.7.6 修复
+### 0.7.7 修复
 
-- **新建节点后直接打拼音，首字母不再被当成英文**：首键放回事件队列，由窗口按正常路径派发给刚进入编辑的输入框；组字期间不再被模型回写打断
-- **右侧备注长文自动换行**：对齐 `NSTextView.scrollableTextView()` 的滚动视图配置，长文在侧栏宽度内折行并纵向滚动
-- **选中文字上高亮立刻可见**：源码模式也保留高亮底色，选区底色改为半透明；选区部分覆盖已有高亮标记时也能正确换色
-- **「背景高亮」和文字颜色区分清楚**：高亮菜单改成「黄色高亮 / 橙色高亮…」+ 矩形色块，语法提示写明目前只支持背景高亮、不支持文字颜色
+- **备注撤销 / 重做后输入框会同步回退**：⌘Z / ⇧⌘Z 走模型撤销时，实时 Markdown 编辑器现在会跟着回退；输入法组字期间仍然不打断
+- **回收站浮层可以用 Esc 关闭**：确认框弹出时 Esc 只关确认框，不会连浮层一起关
+- **高亮工具条支持边界语法**：内容里的单个 `=`、转义 `\=`、`==文字=={red}` 后缀色都能正确换色；整条备注高亮也不会再套错标记
 
 ---
 
 ## 截图
 
-截图和 GIF 全部来自 **0.7.6**（示例数据），在 macOS 虚拟机里实拍。
+截图和 GIF 全部来自 **0.7.7**（示例数据），在 macOS 虚拟机里实拍。
 
 <p align="center">
   <img src="docs/screenshots/main.png" width="100%" alt="主界面：目录、画布与 27 个节点的路线图">
@@ -280,7 +279,7 @@ Mindscape 是一个纯本地的 macOS 思维导图应用：打开即画，数据
 
 ### 下载
 
-**下载**：[`Mindscape-0.7.6.dmg`](https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.6/Mindscape-0.7.6.dmg)，打开后把 Mindscape 拖进 Applications。
+**下载**：[`Mindscape-0.7.7.dmg`](https://github.com/jiuxianzai/Mindscape/releases/download/v0.7.7/Mindscape-0.7.7.dmg)，打开后把 Mindscape 拖进 Applications。
 
 当前构建为 **ad-hoc 签名**，没有 notarization。首次打开如果被 Gatekeeper 拦下：
 
@@ -308,7 +307,7 @@ open Mindscape.xcodeproj
 打包与本地安装：
 
 ```bash
-make package    # 生成 dist/Mindscape-0.7.6.dmg、.zip 和 .dmg.sha256
+make package    # 生成 dist/Mindscape-0.7.7.dmg、.zip 和 .dmg.sha256
 make publish    # 用 gh 创建 GitHub Release（需已 gh auth login）
 make install    # 安装到 /Applications 并启动
 ```
@@ -427,7 +426,7 @@ Agent 也可以直接访问 `http://127.0.0.1:47821/openapi.json`（实际端口
 | 图标 | SF Symbols |
 | 数据 | 系统 `libsqlite3`，WAL 模式 |
 | 工程 | XcodeGen（`project.yml`） |
-| 测试 | XCTest（343 个用例，含画布交互与渲染回归） |
+| 测试 | XCTest（361 个用例，含画布交互与渲染回归） |
 | 最低系统 | macOS 14 |
 | 架构 | Universal（arm64 + x86_64） |
 | 第三方依赖 | 无 |

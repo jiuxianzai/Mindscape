@@ -368,6 +368,9 @@ enum MarkdownFormatting {
                 )
             }
             let mutable = NSMutableString(string: text)
+            // 收尾标记可能带后缀色（==文字=={red}）：先统一回 ==，再换开头，
+            // 否则新色的前缀会被旧色的后缀盖掉，看起来像没生效。
+            mutable.replaceCharacters(in: existing.closeRange, with: "==")
             mutable.replaceCharacters(in: existing.openRange, with: prefix)
             return MarkdownEdit(
                 text: mutable as String,
@@ -387,60 +390,136 @@ enum MarkdownFormatting {
         )
     }
 
-    private static let highlightRegex = try! NSRegularExpression(
-        pattern: "(?<!\\\\)==(?:\\{([^}\\n]+)\\})?([^=\\n]+)==(?:\\{([^}\\n]+)\\})?"
-    )
+    private struct HighlightSpan {
+        var range: NSRange
+        var openRange: NSRange
+        var closeRange: NSRange
+        var contentRange: NSRange
+        var content: String
+        var color: NoteMarkdown.HighlightColor
+    }
+
+    /// 扫出一行里的高亮片段。语法和 `NoteMarkdown.matchHighlight` 保持一致：
+    /// - `==内容==`、`=={色}内容==`、`==内容=={色}`
+    /// - 内容里允许单个 `=` 和转义 `\=`，只有未转义的 `==` 才是收尾
+    /// - 不认识的色名整段按普通文字处理
+    /// 后置色名和前置色名同时存在时后置优先，和卡片渲染一致。
+    private static func highlightSpans(in ns: NSString, lineRange: NSRange) -> [HighlightSpan] {
+        guard lineRange.length > 0 else { return [] }
+        var end = NSMaxRange(lineRange)
+        while end > lineRange.location,
+              ns.character(at: end - 1) == 10 || ns.character(at: end - 1) == 13 {
+            end -= 1
+        }
+
+        var spans: [HighlightSpan] = []
+        var index = lineRange.location
+        while index + 1 < end {
+            guard ns.character(at: index) == 61,
+                  ns.character(at: index + 1) == 61,
+                  !isEscaped(ns, at: index) else {
+                index += 1
+                continue
+            }
+
+            var cursor = index + 2
+            var color = NoteMarkdown.HighlightColor.yellow
+            if cursor < end, ns.character(at: cursor) == 123 {
+                guard let brace = closingBrace(ns, from: cursor + 1, end: end),
+                      let named = NoteMarkdown.HighlightColor.named(
+                          ns.substring(with: NSRange(location: cursor + 1, length: brace - cursor - 1))
+                      ) else {
+                    index += 1
+                    continue
+                }
+                color = named
+                cursor = brace + 1
+            }
+
+            guard let close = closingDoubleEquals(ns, from: cursor, end: end), close > cursor else {
+                index += 1
+                continue
+            }
+
+            var spanEnd = close + 2
+            if spanEnd < end, ns.character(at: spanEnd) == 123,
+               let brace = closingBrace(ns, from: spanEnd + 1, end: end),
+               let named = NoteMarkdown.HighlightColor.named(
+                   ns.substring(with: NSRange(location: spanEnd + 1, length: brace - spanEnd - 1))
+               ) {
+                color = named
+                spanEnd = brace + 1
+            }
+
+            let contentRange = NSRange(location: cursor, length: close - cursor)
+            spans.append(HighlightSpan(
+                range: NSRange(location: index, length: spanEnd - index),
+                openRange: NSRange(location: index, length: cursor - index),
+                closeRange: NSRange(location: close, length: spanEnd - close),
+                contentRange: contentRange,
+                content: ns.substring(with: contentRange),
+                color: color
+            ))
+            index = spanEnd
+        }
+        return spans
+    }
+
+    private static func closingBrace(_ ns: NSString, from start: Int, end: Int) -> Int? {
+        var index = start
+        while index < end, index - start < 24 {
+            if ns.character(at: index) == 125 { return index }
+            index += 1
+        }
+        return nil
+    }
+
+    private static func closingDoubleEquals(_ ns: NSString, from start: Int, end: Int) -> Int? {
+        var index = start
+        while index + 1 < end {
+            if ns.character(at: index) == 92 {
+                index += 2
+                continue
+            }
+            if ns.character(at: index) == 61, ns.character(at: index + 1) == 61 {
+                return index
+            }
+            index += 1
+        }
+        return nil
+    }
+
+    /// 反斜杠按奇偶判断：`\==` 是两个反斜杠加高亮开头，不算转义。
+    private static func isEscaped(_ ns: NSString, at index: Int) -> Bool {
+        var backslashes = 0
+        var cursor = index - 1
+        while cursor >= 0, ns.character(at: cursor) == 92 {
+            backslashes += 1
+            cursor -= 1
+        }
+        return backslashes % 2 == 1
+    }
 
     private static func highlightBounds(in ns: NSString, range: NSRange) -> HighlightBounds? {
-        // 用和高亮语法同一套正则找包住选区的那一段高亮：选区只覆盖了
+        // 用和高亮语法同一套扫描找包住选区的那一段高亮：选区只覆盖了
         // `==文字` 或 `文字==` 的一部分时也能认出整段，不会把选区再包一层
         // 标记变成 `=={色}==文字====`；选区在两段高亮之间时也不会误判。
         let lineRange = ns.lineRange(for: NSRange(location: min(range.location, ns.length), length: 0))
-        let matches = highlightRegex.matches(in: ns as String, range: lineRange)
-        guard let match = matches.first(where: { NSIntersectionRange($0.range, range).length > 0 }) else {
+        guard let span = highlightSpans(in: ns, lineRange: lineRange).first(where: {
+            NSIntersectionRange($0.range, range).length > 0
+        }) else {
             return nil
         }
-        let content = match.range(at: 2)
-        guard content.location != NSNotFound, content.length > 0 else { return nil }
-        let openRange = NSRange(location: match.range.location, length: content.location - match.range.location)
-        let closeRange = NSRange(location: NSMaxRange(content), length: NSMaxRange(match.range) - NSMaxRange(content))
-        let prefixColor = match.range(at: 1).location != NSNotFound
-            ? ns.substring(with: match.range(at: 1))
-            : nil
-        let suffixColor = match.range(at: 3).location != NSNotFound
-            ? ns.substring(with: match.range(at: 3))
-            : nil
-        let color = (prefixColor ?? suffixColor)
-            .flatMap { NoteMarkdown.HighlightColor.named($0) } ?? .yellow
-        let includesMarkers = range.location == match.range.location
-            && NSMaxRange(range) == NSMaxRange(match.range)
+        let includesMarkers = range.location == span.range.location
+            && NSMaxRange(range) == NSMaxRange(span.range)
         return HighlightBounds(
-            openRange: openRange,
-            closeRange: closeRange,
-            contentRange: content,
-            color: color,
+            openRange: span.openRange,
+            closeRange: span.closeRange,
+            contentRange: span.contentRange,
+            color: span.color,
             includesMarkers: includesMarkers,
-            content: ns.substring(with: content)
+            content: span.content
         )
-    }
-
-    private static func openMarker(_ ns: NSString, at index: Int) -> (length: Int, color: NoteMarkdown.HighlightColor)? {
-        guard index + 1 < ns.length,
-              ns.character(at: index) == 61,
-              ns.character(at: index + 1) == 61 else { return nil }
-        if index + 2 < ns.length, ns.character(at: index + 2) == 123 {
-            var cursor = index + 3
-            while cursor < ns.length, cursor - (index + 3) < 24 {
-                if ns.character(at: cursor) == 125 {
-                    let token = ns.substring(with: NSRange(location: index + 3, length: cursor - (index + 3)))
-                    guard let color = NoteMarkdown.HighlightColor.named(token) else { return nil }
-                    return (cursor + 1 - index, color)
-                }
-                cursor += 1
-            }
-            return nil
-        }
-        return (2, .yellow)
     }
 
     // MARK: - 链接
@@ -841,11 +920,10 @@ enum MarkdownFormatting {
 
     private static func highlightWrapper(_ content: String) -> (color: NoteMarkdown.HighlightColor, inner: String)? {
         let ns = content as NSString
-        guard ns.length >= 4, ns.hasPrefix("=="), ns.hasSuffix("==") else { return nil }
-        guard let open = openMarker(ns, at: 0) else { return nil }
-        let length = ns.length - open.length - 2
-        guard length > 0 else { return nil }
-        return (open.color, ns.substring(with: NSRange(location: open.length, length: length)))
+        let range = NSRange(location: 0, length: ns.length)
+        guard let span = highlightSpans(in: ns, lineRange: range).first,
+              span.range == range else { return nil }
+        return (span.color, span.content)
     }
 
     // MARK: - 行与重建
